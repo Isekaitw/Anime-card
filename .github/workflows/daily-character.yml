@@ -37,7 +37,7 @@ jobs:
             echo "No new character to commit."
           else
             git add src/data.js
-            git commit -m "Add one character to catalogue"
+            git commit -m "Refresh full character catalogue"
             git push origin main
           fi
 
