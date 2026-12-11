@@ -32,7 +32,7 @@ USER_AGENT = (
 )
 
 BASE_QUERY = """
-SELECT ?character (SAMPLE(?work) AS ?work)
+SELECT ?character (SAMPLE(?work) AS ?sampleWork)
 WHERE {
   ?character wdt:P31/wdt:P279* wd:Q95074 .
   ?character wdt:P1441 ?work .
@@ -161,7 +161,7 @@ def preferred_text(entity, field):
 
 def build_record(row, entities):
     character_uri = row.get("character", {}).get("value", "")
-    work_uri = row.get("work", {}).get("value", "")
+    work_uri = row.get("sampleWork", {}).get("value", "")
     if not character_uri or not work_uri:
         return None
 
@@ -220,7 +220,7 @@ def main():
 
         qids = []
         for row in rows:
-            for field in ("character", "work"):
+            for field in ("character", "sampleWork"):
                 uri = row.get(field, {}).get("value", "")
                 if uri:
                     qids.append(uri.rsplit("/", 1)[-1])
