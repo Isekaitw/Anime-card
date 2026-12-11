@@ -5,6 +5,7 @@ SPARQL discovers character/work IDs; the Wikidata Action API supplies labels
 and descriptions in batches. Records without human-readable character and work
 labels are skipped rather than being stored with QIDs as display names.
 """
+import argparse
 import email.utils
 import json
 import re
@@ -32,7 +33,7 @@ USER_AGENT = (
 )
 
 BASE_QUERY = """
-SELECT ?character (SAMPLE(?work) AS ?sampleWork)
+SELECT ?character (SAMPLE(?work) AS ?work)
 WHERE {
   ?character wdt:P31/wdt:P279* wd:Q95074 .
   ?character wdt:P1441 ?work .
@@ -110,7 +111,7 @@ def read_database():
     return characters, last_sync
 
 
-def fetch_page(cursor, last_sync):
+def fetch_page(cursor, last_sync, limit=PAGE_SIZE):
     date_filter = ""
     if last_sync:
         date_filter = (
@@ -118,7 +119,7 @@ def fetch_page(cursor, last_sync):
             f'  FILTER(?modified > "{last_sync}"^^xsd:dateTime)'
         )
     query = BASE_QUERY.replace("__DATE_FILTER__", date_filter)
-    query = query.replace("__CURSOR__", cursor).replace("__LIMIT__", str(PAGE_SIZE))
+    query = query.replace("__CURSOR__", cursor).replace("__LIMIT__", str(limit))
     body = urllib.parse.urlencode({"query": query, "format": "json"}).encode("utf-8")
     payload = request_json(
         SPARQL_ENDPOINT,
@@ -159,9 +160,14 @@ def preferred_text(entity, field):
     return ""
 
 
+def work_binding(row):
+    # Accept both the intended alias and the field name returned by older query responses.
+    return row.get("work") or row.get("sampleWork") or {}
+
+
 def build_record(row, entities):
     character_uri = row.get("character", {}).get("value", "")
-    work_uri = row.get("sampleWork", {}).get("value", "")
+    work_uri = work_binding(row).get("value", "")
     if not character_uri or not work_uri:
         return None
 
@@ -193,7 +199,55 @@ def build_record(row, entities):
     }
 
 
-def main():
+def run_sample(sample_limit):
+    # A sample validates the SPARQL result shape and both character/work labels.
+    # It deliberately does not modify src/data.js.
+    _, last_sync = read_database()
+    rows = fetch_page("", "", limit=sample_limit)
+    if len(rows) < sample_limit:
+        raise RuntimeError(
+            f"Sample query returned only {len(rows)} rows; expected {sample_limit}."
+        )
+
+    qids = []
+    for row in rows:
+        for uri in (
+            row.get("character", {}).get("value", ""),
+            work_binding(row).get("value", ""),
+        ):
+            if uri:
+                qids.append(uri.rsplit("/", 1)[-1])
+    entities = fetch_entities(qids)
+
+    records = []
+    for row in rows:
+        record = build_record(row, entities)
+        if record:
+            records.append(record)
+
+    print("Sample result fields: " + ", ".join(sorted(rows[0].keys())), flush=True)
+    for index, record in enumerate(records, 1):
+        print(
+            f"SAMPLE {index}: {json.dumps({'id': record['id'], 'name': record['name'], 'anime': record['anime']}, ensure_ascii=False)}",
+            flush=True,
+        )
+    if len(records) != sample_limit:
+        raise RuntimeError(
+            f"Sample validation failed: {len(records)}/{sample_limit} rows had "
+            "both character and work labels. Database was not changed."
+        )
+    print(
+        f"Sample validation passed: {len(records)} records have character names "
+        "and work titles. src/data.js was not modified.",
+        flush=True,
+    )
+
+
+def main(sample_limit=None):
+    if sample_limit:
+        run_sample(sample_limit)
+        return
+
     existing, last_sync = read_database()
     known_ids = {
         str(item.get("sourceId") or item.get("id"))
@@ -220,8 +274,10 @@ def main():
 
         qids = []
         for row in rows:
-            for field in ("character", "sampleWork"):
-                uri = row.get(field, {}).get("value", "")
+            for uri in (
+                row.get("character", {}).get("value", ""),
+                work_binding(row).get("value", ""),
+            ):
                 if uri:
                     qids.append(uri.rsplit("/", 1)[-1])
         entities = fetch_entities(qids)
@@ -295,8 +351,18 @@ def main():
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Sync the Wikidata character catalogue.")
+    parser.add_argument(
+        "--sample",
+        type=int,
+        metavar="N",
+        help="validate N character/work records without changing src/data.js",
+    )
+    args = parser.parse_args()
     try:
-        sys.exit(main())
+        if args.sample is not None and args.sample <= 0:
+            parser.error("--sample must be a positive integer")
+        sys.exit(main(sample_limit=args.sample))
     except Exception as error:
         print(f"Wikidata catalogue sync failed: {error}", file=sys.stderr)
         sys.exit(1)
