@@ -9,6 +9,15 @@ on:
   schedule:
     - cron: "17 4 * * 1"
   workflow_dispatch:
+    inputs:
+      mode:
+        description: "Run a 10-record validation or the full catalogue import"
+        required: true
+        type: choice
+        options:
+          - sample
+          - full
+        default: sample
 
 permissions:
   contents: write
@@ -31,10 +40,16 @@ jobs:
           ref: main
           token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Sync new character records
+      - name: Validate 10 sample records
+        if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'sample')
+        run: python3 scripts/add_one_character.py --sample 10
+
+      - name: Sync full character catalogue
+        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'full')
         run: python3 scripts/add_one_character.py
 
       - name: Commit updated catalogue
+        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'full')
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -47,13 +62,16 @@ jobs:
           fi
 
       - name: Configure GitHub Pages
+        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'full')
         uses: actions/configure-pages@v5
 
       - name: Upload site
+        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'full')
         uses: actions/upload-pages-artifact@v3
         with:
           path: .
 
       - name: Deploy site
+        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'full')
         id: deployment
         uses: actions/deploy-pages@v4
