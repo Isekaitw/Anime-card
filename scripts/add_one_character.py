@@ -23,9 +23,9 @@ MAX_RETRIES = 5
 
 BASE_QUERY = """
 SELECT ?character
-       (SAMPLE(?characterLabel) AS ?characterLabel)
-       (SAMPLE(?workLabel) AS ?workLabel)
-       (SAMPLE(?characterDescription) AS ?characterDescription)
+       (SAMPLE(?characterLabel) AS ?characterName)
+       (SAMPLE(?workLabel) AS ?workName)
+       (SAMPLE(?characterDescription) AS ?characterBio)
 WHERE {
   ?character wdt:P31/wdt:P279* wd:Q95074 .
   ?character wdt:P1441 ?work .
@@ -85,13 +85,29 @@ def fetch_page(cursor, last_sync):
                 time.sleep(5 * (attempt + 1))
     raise RuntimeError(f"Wikidata request failed after {MAX_RETRIES} attempts: {last_error}")
 
+def value_of(item, *keys):
+    """Return the first non-empty SPARQL binding value."""
+    for key in keys:
+        value = item.get(key, {}).get("value", "")
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    return ""
+
 def build_record(item):
-    qid = item["character"]["value"].rsplit("/", 1)[-1]
-    name = item.get("characterLabel", {}).get("value", "").strip()
-    work = item.get("workLabel", {}).get("value", "").strip()
-    if not name or not work:
+    character_uri = value_of(item, "character")
+    if not character_uri:
         return None
-    description = item.get("characterDescription", {}).get("value", "").strip()
+
+    qid = character_uri.rsplit("/", 1)[-1]
+    # Label-service output aliases are deliberately distinct from the
+    # automatically generated ?characterLabel / ?workLabel variables.
+    name = value_of(item, "characterName", "characterLabel") or qid
+    work_uri = value_of(item, "work")
+    work = value_of(item, "workName", "workLabel")
+    if not work:
+        work = work_uri.rsplit("/", 1)[-1] if work_uri else "作品未標示"
+
+    description = value_of(item, "characterBio", "characterDescription")
     return {
         "id": qid,
         "sourceId": qid,
@@ -125,11 +141,25 @@ def main():
         if not rows:
             break
 
+        page_added = 0
+        page_skipped = 0
         for item in rows:
             record = build_record(item)
-            if record and record["sourceId"] not in known_ids:
+            if not record:
+                page_skipped += 1
+                continue
+            if record["sourceId"] not in known_ids:
                 known_ids.add(record["sourceId"])
                 added.append(record)
+                page_added += 1
+
+        if pages == 1:
+            sample = rows[0]
+            print("SPARQL first-row fields: " + ", ".join(sorted(sample.keys())))
+        print(
+            f"Fetched page {pages}: rows={len(rows)}, "
+            f"new={page_added}, skipped={page_skipped}, total_new={len(added)}"
+        )
 
         next_cursor = rows[-1]["character"]["value"]
         if next_cursor <= cursor:
@@ -141,7 +171,10 @@ def main():
         time.sleep(1)
 
     if first_import and not added:
-        raise RuntimeError("Initial Wikidata import returned zero records; database left unchanged.")
+        raise RuntimeError(
+            f"Initial Wikidata import returned zero usable records after {pages} page(s); "
+            "database left unchanged. Check the per-page field diagnostics above."
+        )
 
     combined = existing + added
     combined.sort(key=lambda record: (record.get("name", "").casefold(), str(record.get("sourceId") or record.get("id"))))
