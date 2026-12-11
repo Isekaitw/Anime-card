@@ -1,21 +1,25 @@
 # Anime Gacha — 介面骨架
 
-本 Repository 保留繁體中文角色圖鑑介面與頁面導覽。角色百科資料由每日 GitHub Actions 工作流程從 Wikidata 全量同步；隨機抽取功能目前沒有啟用。
+本 Repository 保留繁體中文角色圖鑑介面與頁面導覽。角色百科資料由 GitHub Actions 定期從 Wikidata 同步；隨機抽取功能目前沒有啟用。
 
-## 每日全量角色資料更新
+## 角色資料同步
 
-- 每天 UTC 04:17（台灣時間 12:17）執行一次。
-- 第一次執行會抓取符合條件的全部角色資料；之後每天也會重新查詢並完整替換本機角色資料庫，以納入 Wikidata 新增或修正的資料。
-- 範圍是 Wikidata 中有角色類型、且有「出現於作品」關聯，作品分類為動畫（anime）或漫畫（manga）的條目；不是全網所有動漫角色，資料完整度取決於 Wikidata 的收錄情況。
-- 使用分頁查詢，逐頁抓取；只有全部頁面成功且結果非空時才替換資料庫。若查詢失敗或結果為空，保留上一版資料。
+- 每週一 UTC 04:17（台灣時間 12:17）執行一次。
+- 第一次成功執行時，分頁匯入符合條件的完整角色資料庫。
+- 後續每週只查詢最近一次成功同步後有修改的 Wikidata 角色條目，並以角色 QID 比對資料庫。
+- 已存在的角色不會再次加入，也不會覆蓋既有資料；只新增資料庫中沒有的角色。
+- 同步時間會記錄在 `src/data.js` 的 `LAST_SYNC`，以便下週接續查詢。
+- 如果查詢失敗，或首次匯入沒有取得有效資料，既有資料庫不會被覆蓋。
 - 每筆資料保留 Wikidata 條目連結；不自動下載角色圖片或原作美術。
-- 更新後自動重新部署 GitHub Pages。
-- 可到 **Actions → Refresh full character catalogue daily → Run workflow** 手動執行。
+- 新資料提交後會自動重新部署 GitHub Pages。
+- 可到 **Actions → Weekly character catalogue sync → Run workflow** 手動執行。
+
+目前收錄範圍是 Wikidata 中有角色類型、且有「出現於作品」關聯，作品分類為動畫（anime）或漫畫（manga）的條目。這不是全網完整資料庫，是否收錄新番角色取決於 Wikidata 是否已建立及更新相應條目。
 
 程式位置：
-- `scripts/add_one_character.py`：分頁全量查詢並重建角色資料。
-- `.github/workflows/daily-character.yml`：每日排程及部署。
-- `src/data.js`：自動產生的角色資料庫。
+- `scripts/add_one_character.py`：首次全量匯入，之後每週增量同步。
+- `.github/workflows/daily-character.yml`：每週排程及部署。
+- `src/data.js`：角色資料庫及上次同步時間。
 
 ## 保留的介面
 
