@@ -1,0 +1,30 @@
+name: Refresh anime character data
+
+on:
+  schedule:
+    - cron: "17 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: character-data-refresh
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Refresh Wikidata catalogue
+        run: python3 scripts/update_characters.py
+      - name: Commit changed catalogue
+        uses: stefanzweifel/git-auto-commit-action@v5
+        with:
+          commit_message: "chore: refresh anime character catalogue"
+          branch: main
+          file_pattern: src/data.js
