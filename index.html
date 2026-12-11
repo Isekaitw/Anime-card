@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#11131b">
-  <meta name="description" content="Anime Gacha — 免費動漫角色收藏抽卡遊戲">
+  <meta name="description" content="Anime Gacha — Anime Gacha 角色收藏介面骨架">
   <title>Anime Gacha｜角色收藏研究所</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -30,9 +30,9 @@
         <div class="hero-copy">
           <div class="eyebrow"><span class="pulse"></span> THE INFINITE CHARACTER ARCHIVE</div>
           <h1>每一次相遇，<br><em>都是新的收藏。</em></h1>
-          <p>探索不同世界的角色，建立專屬於你的動漫收藏圖鑑。免費召喚，慢慢收集。</p>
+          <p>探索不同世界的角色，建立專屬於你的動漫收藏圖鑑。保留介面與頁面結構，等待後續資料接入。</p>
           <div class="hero-actions"><button class="btn btn-primary" data-page="summon">前往召喚 <span>↗</span></button><button class="btn btn-ghost" data-page="archive">探索圖鑑</button></div>
-          <div class="hero-foot"><span>✦ 免費遊玩</span><span>✦ 永久收藏（本機示範）</span><span>✦ 公開機率</span></div>
+          <div class="hero-foot"><span>✦ 介面原型</span><span>✦ 空白角色資料庫</span><span>✦ 等待資料接入</span></div>
         </div>
         <div class="hero-art" aria-label="原創角色剪影裝飾">
           <div class="orbit orbit-a"></div><div class="orbit orbit-b"></div><div class="hero-star star-a">✦</div><div class="hero-star star-b">✧</div>
@@ -43,32 +43,32 @@
       <div class="section-heading"><div><span class="eyebrow">YOUR JOURNEY</span><h2>收藏進度</h2></div><button class="text-button" data-page="collection">查看收藏 ↗</button></div>
       <div class="stats-grid">
         <article class="stat-card"><span class="stat-icon">✦</span><span class="stat-label">已收藏角色</span><strong id="stat-owned">0</strong><small>不同角色</small></article>
-        <article class="stat-card"><span class="stat-icon">▧</span><span class="stat-label">圖鑑完成度</span><strong id="stat-progress">0%</strong><small id="stat-total">共 12 位示範角色</small></article>
+        <article class="stat-card"><span class="stat-icon">▧</span><span class="stat-label">圖鑑完成度</span><strong id="stat-progress">0%</strong><small id="stat-total">尚未匯入角色資料</small></article>
         <article class="stat-card"><span class="stat-icon">↗</span><span class="stat-label">累積召喚</span><strong id="stat-draws">0</strong><small>每一次都會留下紀錄</small></article>
         <article class="stat-card"><span class="stat-icon">◇</span><span class="stat-label">UR 保底進度</span><strong id="stat-pity">0 / 100</strong><small>獲得 UR 後重置</small></article>
       </div>
       <div class="section-heading"><div><span class="eyebrow">FEATURED BANNER</span><h2>本期召喚</h2></div></div>
-      <article class="featured-banner"><div class="banner-symbol">✧</div><div><span class="banner-tag">STANDARD · 永常卡池</span><h3>星海邂逅</h3><p>從目前開放的角色名單中，遇見下一位夥伴。</p></div><button class="btn btn-primary" data-page="summon">查看卡池 <span>↗</span></button></article>
-      <p class="notice">目前為可遊玩的本機原型，角色為原創示範資料。外部資料匯入及雲端帳號尚未連接。</p>
+      <article class="featured-banner"><div class="banner-symbol">✧</div><div><span class="banner-tag">STANDARD · 永常卡池</span><h3>星海邂逅</h3><p>卡池版面保留中；目前尚未載入任何角色資料。</p></div><button class="btn btn-primary" data-page="summon">查看卡池 <span>↗</span></button></article>
+      <p class="notice">目前為空白介面骨架，沒有預設角色資料，也不會執行抽取。</p>
     </section>
 
     <section id="page-summon" class="page">
-      <div class="page-intro"><span class="eyebrow">SUMMON GATE / 01</span><h1>召喚大廳</h1><p>消耗星塵，與新的角色相遇。機率公開，結果由遊戲邏輯產生。</p></div>
+      <div class="page-intro"><span class="eyebrow">SUMMON GATE / 01</span><h1>召喚大廳</h1><p>召喚頁面版面保留中；角色資料與遊戲規則尚未接入。</p></div>
       <div class="summon-layout">
         <article class="summon-banner">
           <div class="banner-backdrop"></div><div class="banner-orbit"></div><div class="summon-glyph">✧</div>
-          <div class="summon-banner-copy"><span class="banner-tag">STANDARD BANNER</span><h2>星海邂逅</h2><p>在無數星光之間，尋找命運的交會點。</p><div class="rate-chips"><span class="chip ur">UR 2%</span><span class="chip ssr">SSR 10%</span><span class="chip sr">SR 18%</span></div></div>
+          <div class="summon-banner-copy"><span class="banner-tag">STANDARD BANNER</span><h2>星海邂逅</h2><p>這裡保留卡池視覺版面，等待後續設定。</p><div class="rate-chips"><span class="chip ur">UR 2%</span><span class="chip ssr">SSR 10%</span><span class="chip sr">SR 18%</span></div></div>
         </article>
         <aside class="summon-panel">
           <div class="balance-line"><span>目前星塵</span><strong>✧ <b id="summon-balance">3,000</b></strong></div>
-          <div class="pity-box"><div><span>UR 保底計數</span><b id="pity-label">0 / 100</b></div><div class="progress-track"><i id="pity-bar"></i></div><small>最多 100 抽必定獲得 UR；抽中 UR 後重置。</small></div>
+          <div class="pity-box"><div><span>UR 保底計數</span><b id="pity-label">0 / 100</b></div><div class="progress-track"><i id="pity-bar"></i></div><small>保底欄位為介面示意，目前未啟用。</small></div>
           <button class="btn btn-primary btn-draw" id="draw-one"><span>單次召喚</span><b>100 ✧</b></button>
           <button class="btn btn-secondary btn-draw" id="draw-ten"><span>十次召喚</span><b>1,000 ✧</b></button>
-          <button class="text-button full" id="show-rates">查看完整機率與規則</button>
+          <button class="text-button full" id="show-rates">查看介面說明</button>
         </aside>
       </div>
       <div class="section-heading"><div><span class="eyebrow">RECENT ENCOUNTERS</span><h2>最近召喚</h2></div><button class="text-button" data-page="collection">收藏庫 ↗</button></div>
-      <div id="recent-draws" class="recent-grid"><div class="empty-state">還沒有召喚紀錄，來遇見第一位角色吧。</div></div>
+      <div id="recent-draws" class="recent-grid"><div class="empty-state">目前沒有召喚紀錄。</div></div>
       <p class="notice">本機原型使用瀏覽器儲存資料。正式上線時，抽卡、點數與保底必須移至伺服器交易處理，不能信任前端結果。</p>
     </section>
 
@@ -80,15 +80,15 @@
     </section>
 
     <section id="page-archive" class="page">
-      <div class="page-intro"><span class="eyebrow">CHARACTER ENCYCLOPEDIA / 03</span><h1>角色圖鑑</h1><p>瀏覽目前遊戲資料庫中可使用的角色。未取得角色會以剪影呈現。</p></div>
+      <div class="page-intro"><span class="eyebrow">CHARACTER ENCYCLOPEDIA / 03</span><h1>角色圖鑑</h1><p>瀏覽角色資料的版面已保留；目前資料庫為空。</p></div>
       <div class="toolbar"><div class="search-wrap"><span>⌕</span><input id="archive-search" type="search" placeholder="搜尋角色、作品或別名…" aria-label="搜尋角色圖鑑"></div><select id="archive-rarity" aria-label="依稀有度篩選"><option value="all">所有稀有度</option><option>UR</option><option>SSR</option><option>SR</option><option>R</option><option>N</option></select><select id="archive-owned" aria-label="收藏狀態"><option value="all">全部角色</option><option value="owned">已收藏</option><option value="missing">尚未收藏</option></select></div>
-      <div class="collection-summary"><span id="archive-count">資料庫角色</span><span>示範資料集</span></div>
+      <div class="collection-summary"><span id="archive-count">資料庫角色</span><span>目前為空資料庫</span></div>
       <div id="archive-grid" class="character-grid"></div>
-      <div class="source-panel"><div><span class="eyebrow">DATA CONNECTORS</span><h3>外部資料來源</h3><p>目前只展示原創示範角色。Wikidata 匯入、來源授權檢查與外部 API 即時查詢尚未啟用。</p></div><a href="https://www.wikidata.org/wiki/Wikidata:Data_access" target="_blank" rel="noreferrer">Wikidata 資料存取文件 ↗</a></div>
+      <div class="source-panel"><div><span class="eyebrow">DATA CONNECTORS</span><h3>外部資料來源</h3><p>目前未連接外部資料來源；新增資料前請先確認來源條款與素材授權。</p></div><a href="https://www.wikidata.org/wiki/Wikidata:Data_access" target="_blank" rel="noreferrer">Wikidata 資料存取文件 ↗</a></div>
     </section>
   </main>
 
-  <footer class="footer"><span>ANIME GACHA <i>✦</i></span><span>Fan-made prototype · Free to play</span><button id="reset-demo" class="reset-button">重設本機示範資料</button></footer>
+  <footer class="footer"><span>ANIME GACHA <i>✦</i></span><span>Interface skeleton · Character data not loaded</span><button id="reset-demo" class="reset-button">重設本機介面狀態</button></footer>
 
   <dialog id="result-dialog" class="result-dialog"><button class="dialog-close" data-close aria-label="關閉">×</button><span class="eyebrow">NEW ENCOUNTER</span><h2 id="result-title">召喚結果</h2><div id="result-cards" class="result-cards"></div><button class="btn btn-primary dialog-done" data-close>收下角色</button></dialog>
   <dialog id="rates-dialog" class="rates-dialog"><button class="dialog-close" data-close aria-label="關閉">×</button><span class="eyebrow">PROBABILITY & RULES</span><h2>召喚機率</h2><div class="rate-list"><div><b class="rarity ur">UR</b><strong>2%</strong></div><div><b class="rarity ssr">SSR</b><strong>10%</strong></div><div><b class="rarity sr">SR</b><strong>18%</strong></div><div><b class="rarity r">R</b><strong>30%</strong></div><div><b class="rarity n">N</b><strong>40%</strong></div></div><p>每次召喚消耗 100 星塵。十連召喚消耗 1,000 星塵。累積 100 抽若尚未獲得 UR，下一抽保證 UR。獲得 UR 後保底歸零。重複角色轉換為收藏碎片。</p><small>機率為本原型設定；正式環境需由伺服器端統一執行及記錄。</small></dialog>
