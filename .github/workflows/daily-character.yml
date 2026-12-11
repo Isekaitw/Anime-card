@@ -1,4 +1,4 @@
-name: Add one character daily
+name: Refresh full character catalogue daily
 
 on:
   schedule:
@@ -26,7 +26,7 @@ jobs:
           ref: main
           token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Add at most one new character
+      - name: Refresh the full character catalogue
         run: python3 scripts/add_one_character.py
 
       - name: Commit updated catalogue
