@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
-"""Initial full import, then weekly incremental additions from Wikidata.
+"""Import Wikidata character records into the site's stable catalogue schema.
 
-The first successful run imports all matching anime/manga character entries.
-Later runs query entries modified since the last successful sync and append
-only QIDs not already present. Existing records are deliberately not replaced.
-The data is encyclopedia content only; no random draw logic is included.
+SPARQL discovers character/work IDs; the Wikidata Action API supplies labels
+and descriptions in batches. Records without human-readable character and work
+labels are skipped rather than being stored with QIDs as display names.
 """
+import email.utils
 import json
 import re
 import sys
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
@@ -17,27 +18,26 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA_FILE = ROOT / "src" / "data.js"
-ENDPOINT = "https://query.wikidata.org/sparql"
-PAGE_SIZE = 300
-MAX_RETRIES = 5
+SPARQL_ENDPOINT = "https://query.wikidata.org/sparql"
+API_ENDPOINT = "https://www.wikidata.org/w/api.php"
+PAGE_SIZE = 100
+API_BATCH_SIZE = 50
+MAX_RETRIES = 6
+PAGE_DELAY_SECONDS = 3
+API_BATCH_DELAY_SECONDS = 1
+LANGUAGES = ("zh-tw", "zh-hant", "zh", "en", "ja")
+USER_AGENT = (
+    "SweetPotatoAnimeArchive/1.1 "
+    "(https://github.com/Isekaitw/Anime-card; GitHub Actions catalogue sync)"
+)
 
 BASE_QUERY = """
-SELECT ?character
-       (SAMPLE(?characterLabel) AS ?characterName)
-       (SAMPLE(?workLabel) AS ?workName)
-       (SAMPLE(?characterDescription) AS ?characterBio)
+SELECT ?character (SAMPLE(?work) AS ?work)
 WHERE {
   ?character wdt:P31/wdt:P279* wd:Q95074 .
   ?character wdt:P1441 ?work .
   ?work wdt:P31/wdt:P279* ?workType .
   VALUES ?workType { wd:Q1107 wd:Q8274 }
-  SERVICE wikibase:label {
-    bd:serviceParam wikibase:language "zh-tw,zh-hant,zh,en,ja".
-  }
-  OPTIONAL {
-    ?character schema:description ?characterDescription .
-    FILTER(LANG(?characterDescription) IN ("zh", "zh-tw", "zh-hant", "en", "ja"))
-  }
   __DATE_FILTER__
   FILTER(STR(?character) > "__CURSOR__")
 }
@@ -45,6 +45,59 @@ GROUP BY ?character
 ORDER BY ?character
 LIMIT __LIMIT__
 """
+
+
+def retry_delay(error, attempt):
+    retry_after = None
+    if isinstance(error, urllib.error.HTTPError):
+        retry_after = error.headers.get("Retry-After")
+    if retry_after:
+        try:
+            return max(1, int(retry_after))
+        except ValueError:
+            try:
+                retry_date = email.utils.parsedate_to_datetime(retry_after)
+                return max(1, int(retry_date.timestamp() - time.time()))
+            except (TypeError, ValueError, OverflowError):
+                pass
+    return min(180, 15 * (2 ** attempt))
+
+
+def request_json(url, data=None, description="Wikidata request"):
+    last_error = None
+    for attempt in range(MAX_RETRIES):
+        request = urllib.request.Request(
+            url,
+            data=data,
+            headers={
+                "Accept": "application/sparql-results+json, application/json",
+                "User-Agent": USER_AGENT,
+            },
+            method="POST" if data is not None else "GET",
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=180) as response:
+                return json.loads(response.read().decode("utf-8"))
+        except urllib.error.HTTPError as error:
+            last_error = error
+            if error.code not in (429, 500, 502, 503, 504):
+                raise RuntimeError(f"{description} failed: HTTP {error.code}") from error
+        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as error:
+            last_error = error
+
+        if attempt + 1 < MAX_RETRIES:
+            delay = retry_delay(last_error, attempt)
+            print(
+                f"{description} temporarily unavailable ({last_error}); "
+                f"retrying in {delay}s ({attempt + 1}/{MAX_RETRIES - 1}).",
+                flush=True,
+            )
+            time.sleep(delay)
+
+    raise RuntimeError(
+        f"{description} failed after {MAX_RETRIES} attempts: {last_error}"
+    )
+
 
 def read_database():
     source = DATA_FILE.read_text(encoding="utf-8")
@@ -56,6 +109,7 @@ def read_database():
     last_sync = sync_match.group(1) if sync_match else ""
     return characters, last_sync
 
+
 def fetch_page(cursor, last_sync):
     date_filter = ""
     if last_sync:
@@ -65,62 +119,79 @@ def fetch_page(cursor, last_sync):
         )
     query = BASE_QUERY.replace("__DATE_FILTER__", date_filter)
     query = query.replace("__CURSOR__", cursor).replace("__LIMIT__", str(PAGE_SIZE))
-    url = ENDPOINT + "?" + urllib.parse.urlencode({"query": query, "format": "json"})
-    request = urllib.request.Request(
-        url,
-        headers={
-            "Accept": "application/sparql-results+json",
-            "User-Agent": "SweetPotatoAnimeArchive/1.0 (GitHub Actions; weekly incremental catalogue sync)"
-        },
+    body = urllib.parse.urlencode({"query": query, "format": "json"}).encode("utf-8")
+    payload = request_json(
+        SPARQL_ENDPOINT,
+        data=body,
+        description="Wikidata SPARQL query",
     )
-    last_error = None
-    for attempt in range(MAX_RETRIES):
-        try:
-            with urllib.request.urlopen(request, timeout=180) as response:
-                payload = json.loads(response.read().decode("utf-8"))
-            return payload["results"]["bindings"]
-        except Exception as error:
-            last_error = error
-            if attempt + 1 < MAX_RETRIES:
-                time.sleep(5 * (attempt + 1))
-    raise RuntimeError(f"Wikidata request failed after {MAX_RETRIES} attempts: {last_error}")
+    return payload["results"]["bindings"]
 
-def value_of(item, *keys):
-    """Return the first non-empty SPARQL binding value."""
-    for key in keys:
-        value = item.get(key, {}).get("value", "")
-        if isinstance(value, str) and value.strip():
+
+def fetch_entities(qids):
+    entities = {}
+    unique_ids = sorted(set(qids))
+    for start in range(0, len(unique_ids), API_BATCH_SIZE):
+        batch = unique_ids[start:start + API_BATCH_SIZE]
+        params = {
+            "action": "wbgetentities",
+            "ids": "|".join(batch),
+            "props": "labels|descriptions",
+            "languages": "|".join(LANGUAGES),
+            "format": "json",
+            "maxlag": "5",
+        }
+        url = API_ENDPOINT + "?" + urllib.parse.urlencode(params)
+        payload = request_json(url, description="Wikidata entity API")
+        entities.update(payload.get("entities", {}))
+        if start + API_BATCH_SIZE < len(unique_ids):
+            time.sleep(API_BATCH_DELAY_SECONDS)
+    return entities
+
+
+def preferred_text(entity, field):
+    terms = entity.get(field, {})
+    for language in LANGUAGES:
+        term = terms.get(language, {})
+        value = term.get("value", "")
+        if value and value.strip():
             return value.strip()
     return ""
 
-def build_record(item):
-    character_uri = value_of(item, "character")
-    if not character_uri:
+
+def build_record(row, entities):
+    character_uri = row.get("character", {}).get("value", "")
+    work_uri = row.get("work", {}).get("value", "")
+    if not character_uri or not work_uri:
         return None
 
     qid = character_uri.rsplit("/", 1)[-1]
-    # Label-service output aliases are deliberately distinct from the
-    # automatically generated ?characterLabel / ?workLabel variables.
-    name = value_of(item, "characterName", "characterLabel") or qid
-    work_uri = value_of(item, "work")
-    work = value_of(item, "workName", "workLabel")
-    if not work:
-        work = work_uri.rsplit("/", 1)[-1] if work_uri else "作品未標示"
+    work_qid = work_uri.rsplit("/", 1)[-1]
+    character_entity = entities.get(qid, {})
+    work_entity = entities.get(work_qid, {})
+    name = preferred_text(character_entity, "labels")
+    work = preferred_text(work_entity, "labels")
 
-    description = value_of(item, "characterBio", "characterDescription")
+    # Never turn an identifier into a display name or invent a work title.
+    if not name or not work or re.fullmatch(r"Q\d+", name) or re.fullmatch(r"Q\d+", work):
+        return None
+
+    description = preferred_text(character_entity, "descriptions")
+    roman = character_entity.get("labels", {}).get("en", {}).get("value", "")
     return {
         "id": qid,
         "sourceId": qid,
         "sourceUrl": "https://www.wikidata.org/wiki/" + qid,
         "name": name,
-        "roman": "",
+        "roman": roman if roman and roman != name else "",
         "anime": work,
         "rarity": "R",
         "symbol": "✦",
         "element": "待分類",
         "bio": description or ("資料來源：Wikidata。作品：" + work),
-        "bg": "linear-gradient(145deg,#4b638b,#26324e)"
+        "bg": "linear-gradient(145deg,#4b638b,#26324e)",
     }
+
 
 def main():
     existing, last_sync = read_database()
@@ -130,10 +201,16 @@ def main():
         if item.get("sourceId") or item.get("id")
     }
     first_import = not existing
-    sync_started = datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    sync_started = (
+        datetime.now(timezone.utc)
+        .replace(microsecond=0)
+        .isoformat()
+        .replace("+00:00", "Z")
+    )
     cursor = ""
     pages = 0
     added = []
+    skipped_missing_labels = 0
 
     while True:
         rows = fetch_page(cursor, "" if first_import else last_sync)
@@ -141,47 +218,66 @@ def main():
         if not rows:
             break
 
+        qids = []
+        for row in rows:
+            for field in ("character", "work"):
+                uri = row.get(field, {}).get("value", "")
+                if uri:
+                    qids.append(uri.rsplit("/", 1)[-1])
+        entities = fetch_entities(qids)
+
         page_added = 0
         page_skipped = 0
-        for item in rows:
-            record = build_record(item)
+        for row in rows:
+            character_uri = row.get("character", {}).get("value", "")
+            qid = character_uri.rsplit("/", 1)[-1] if character_uri else ""
+            if qid in known_ids:
+                continue
+            record = build_record(row, entities)
             if not record:
                 page_skipped += 1
+                skipped_missing_labels += 1
                 continue
-            if record["sourceId"] not in known_ids:
-                known_ids.add(record["sourceId"])
-                added.append(record)
-                page_added += 1
+            known_ids.add(record["sourceId"])
+            added.append(record)
+            page_added += 1
 
         if pages == 1:
-            sample = rows[0]
-            print("SPARQL first-row fields: " + ", ".join(sorted(sample.keys())))
+            print("SPARQL first-row fields: " + ", ".join(sorted(rows[0].keys())))
         print(
-            f"Fetched page {pages}: rows={len(rows)}, "
-            f"new={page_added}, skipped={page_skipped}, total_new={len(added)}"
+            f"Page {pages}: rows={len(rows)}, new={page_added}, "
+            f"missing_labels={page_skipped}, total_new={len(added)}",
+            flush=True,
         )
 
         next_cursor = rows[-1]["character"]["value"]
         if next_cursor <= cursor:
             raise RuntimeError("Wikidata pagination cursor did not advance.")
         cursor = next_cursor
-        print(f"Fetched page {pages}; new records found: {len(added)}")
         if len(rows) < PAGE_SIZE:
             break
-        time.sleep(1)
+        time.sleep(PAGE_DELAY_SECONDS)
 
     if first_import and not added:
         raise RuntimeError(
-            f"Initial Wikidata import returned zero usable records after {pages} page(s); "
-            "database left unchanged. Check the per-page field diagnostics above."
+            f"Initial import found no records with both character and work labels "
+            f"after {pages} page(s); database left unchanged. "
+            f"Rows skipped for missing labels: {skipped_missing_labels}."
         )
 
     combined = existing + added
-    combined.sort(key=lambda record: (record.get("name", "").casefold(), str(record.get("sourceId") or record.get("id"))))
+    combined.sort(
+        key=lambda record: (
+            record.get("name", "").casefold(),
+            str(record.get("sourceId") or record.get("id")),
+        )
+    )
     output = (
-        "// Initial full import; subsequent weekly runs append only unseen Wikidata character IDs.\n"
-        "// Existing records are not downloaded again or overwritten.\n"
-        "export const CHARACTERS = " + json.dumps(combined, ensure_ascii=False, indent=2) + ";\n"
+        "// Wikidata character catalogue; records follow the website's character schema.\n"
+        "// Weekly sync appends unseen IDs only; existing records are not overwritten.\n"
+        "export const CHARACTERS = "
+        + json.dumps(combined, ensure_ascii=False, indent=2)
+        + ";\n"
         f'export const LAST_SYNC = "{sync_started}";\n'
         "export const RARITY_ORDER = {UR:5,SSR:4,SR:3,R:2,N:1};\n"
         "export const RARITY_RATES = [];\n"
@@ -190,11 +286,17 @@ def main():
     temp_file.write_text(output, encoding="utf-8")
     temp_file.replace(DATA_FILE)
     mode = "initial full import" if first_import else "weekly incremental import"
-    print(f"{mode} complete: {len(added)} new records added; {len(combined)} total characters across {pages} page(s).")
+    print(
+        f"{mode} complete: {len(added)} new records added; "
+        f"{len(combined)} total characters across {pages} page(s). "
+        f"Skipped {skipped_missing_labels} rows with missing labels.",
+        flush=True,
+    )
+
 
 if __name__ == "__main__":
     try:
         sys.exit(main())
     except Exception as error:
-        print(f"Weekly catalogue sync failed: {error}", file=sys.stderr)
+        print(f"Wikidata catalogue sync failed: {error}", file=sys.stderr)
         sys.exit(1)
