@@ -13,7 +13,8 @@
 - 每日登入獎勵
 - 搜尋、稀有度篩選、收藏排序
 - 使用 localStorage 保存本機示範進度
-- Supabase PostgreSQL 初始 schema
+- GitHub Pages 自動部署
+- GitHub Actions 每日自動更新角色文字資料
 
 ## 本機執行
 
@@ -25,7 +26,26 @@ python -m http.server 8000
 
 瀏覽 http://localhost:8000
 
-也可以部署到 GitHub Pages（Settings → Pages → Deploy from a branch → main / root）。
+## 自動更新角色資料
+
+資料匯入程式位於 `scripts/update_characters.py`，使用 Wikidata Query Service 讀取角色名稱、作品名稱與可用的簡介，產生 `src/data.js`。
+
+- GitHub Actions 每天 UTC 04:17 自動執行一次。
+- 也可以在 GitHub 專案的 **Actions → Refresh anime character data → Run workflow** 手動執行。
+- 只有資料有變更時才會提交到 `main`；Pages 工作流程會接著重新部署。
+- 若來源暫時無法使用或有效資料不足，匯入程式會失敗並保留現有資料，不會用空資料覆蓋卡池。
+- 目前只匯入文字欄位，不下載角色圖片；卡面使用遊戲自行繪製的 CSS 漸層。
+- 稀有度是遊戲內依資料排序產生的分類，不代表原作設定或任何官方排名。
+
+### 資料來源與使用條件
+
+本專案使用 Wikidata 的結構化資料。Wikidata 的結構化資料採 CC0 公眾領域貢獻方式提供；每筆角色資料會保留 Wikidata 條目連結。外部圖片、標誌、角色設計及原作內容不會因為資料列在 Wikidata 就自動取得重製授權，加入素材前仍須逐項確認權利。
+
+- Wikidata 資料存取：https://www.wikidata.org/wiki/Wikidata:Data_access
+- Wikidata 授權：https://www.wikidata.org/wiki/Wikidata:Licensing
+- Wikidata Query Service：https://query.wikidata.org/
+
+Jikan 公開 API 已於 2026-10-01 停止服務，因此本專案的自動匯入不依賴 Jikan。
 
 ## 專案結構
 
@@ -34,22 +54,17 @@ index.html
 styles.css
 src/
   app.js
-  data.js
+  data.js                 # 自動產生的角色資料
   gacha.js
   storage.js
+scripts/
+  update_characters.py    # Wikidata 匯入程式
+.github/workflows/
+  pages.yml               # GitHub Pages 部署
+  refresh-data.yml        # 每日資料更新
 supabase/
   schema.sql
 ```
-
-## 資料來源策略
-
-目前角色是原創示範資料，不代表已匯入任何第三方動漫資料庫。
-
-後續匯入資料前，逐一檢查來源的 API 條款、批次存取限制、保存期限、再發布條件及圖片授權。Wikidata 結構化資料可作為開放資料來源，但每個欄位與外部媒體仍應獨立核對。
-
-- Wikidata 資料存取：https://www.wikidata.org/wiki/Wikidata:Data_access
-- Wikidata 授權：https://www.wikidata.org/wiki/Wikidata:Licensing
-- Jikan 文件：https://docs.api.jikan.moe/
 
 ## 重要：原型與正式上線的差異
 
