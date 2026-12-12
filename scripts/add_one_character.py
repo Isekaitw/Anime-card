@@ -319,7 +319,7 @@ def run_self_test():
     )
 
 
-def main(sample_limit=None, self_test=False):
+def main(sample_limit=None, self_test=False, preflight=False):
     if self_test:
         run_self_test()
         return
@@ -344,6 +344,8 @@ def main(sample_limit=None, self_test=False):
     pages = 0
     added = []
     skipped_missing_labels = 0
+    duplicate_rows = 0
+    retry_recovered = 0
     pending = {}
     if PENDING_FILE.exists():
         try:
@@ -372,6 +374,7 @@ def main(sample_limit=None, self_test=False):
             record = build_record(row, retry_entities)
             if record and qid not in known_ids:
                 added.append(record)
+                retry_recovered += 1
                 known_ids.add(qid)
             elif not record:
                 still_pending[qid] = work_ids
@@ -398,6 +401,7 @@ def main(sample_limit=None, self_test=False):
             character_uri = row.get("character", {}).get("value", "")
             qid = character_uri.rsplit("/", 1)[-1] if character_uri else ""
             if qid in known_ids:
+                duplicate_rows += 1
                 continue
             record = build_record(row, entities)
             if not record:
@@ -425,6 +429,18 @@ def main(sample_limit=None, self_test=False):
         if len(rows) < PAGE_SIZE:
             break
         time.sleep(PAGE_DELAY_SECONDS)
+
+    if preflight:
+        print(
+            f"Preflight complete (read-only): source_pages={pages}, "
+            f"new_records={len(added)}, recovered_from_retry={retry_recovered}, "
+            f"duplicate_rows={duplicate_rows}, missing_label_rows={skipped_missing_labels}, "
+            f"pending_retry_ids={len(pending)}, existing_records={len(existing)}, "
+            f"projected_total={len(existing) + len(added)}.",
+            flush=True,
+        )
+        print("Preflight did not modify src/data.js or scripts/pending_characters.json.", flush=True)
+        return
 
     pending_output = serialize_pending_queue(pending)
     pending_temp = PENDING_FILE.with_suffix(".json.tmp")
@@ -476,6 +492,11 @@ if __name__ == "__main__":
         help="run offline importer logic tests without network or file writes",
     )
     parser.add_argument(
+        "--preflight",
+        action="store_true",
+        help="scan the full Wikidata catalogue and report import counts without writing files",
+    )
+    parser.add_argument(
         "--sample",
         type=int,
         metavar="N",
@@ -485,9 +506,11 @@ if __name__ == "__main__":
     try:
         if args.sample is not None and args.sample <= 0:
             parser.error("--sample must be a positive integer")
-        if args.self_test and args.sample is not None:
-            parser.error("--self-test cannot be combined with --sample")
-        sys.exit(main(sample_limit=args.sample, self_test=args.self_test))
+        if args.self_test and (args.sample is not None or args.preflight):
+            parser.error("--self-test cannot be combined with --sample or --preflight")
+        if args.sample is not None and args.preflight:
+            parser.error("--sample cannot be combined with --preflight")
+        sys.exit(main(sample_limit=args.sample, self_test=args.self_test, preflight=args.preflight))
     except Exception as error:
         print(f"Wikidata catalogue sync failed: {error}", file=sys.stderr)
         sys.exit(1)
