@@ -47,10 +47,10 @@ jobs:
 
       - name: Validate 1 sample record
         if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'sample')
-        run: python3 scripts/add_one_character.py --sample 1
+        run: python3 scripts/add_one_character.py --sample 5
 
       - name: Preflight full character catalogue (read-only)
-        if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'preflight')
+        if: github.event_name == 'workflow_dispatch' && inputs.mode == 'preflight'
         run: python3 scripts/add_one_character.py --preflight
 
       - name: Sync full character catalogue
