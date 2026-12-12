@@ -200,14 +200,13 @@ def build_record(row, entities):
 
 
 def run_sample(sample_limit):
-    # A sample validates the SPARQL result shape and both character/work labels.
-    # It deliberately does not modify src/data.js.
-    _, last_sync = read_database()
-    rows = fetch_page("", "", limit=sample_limit)
-    if len(rows) < sample_limit:
-        raise RuntimeError(
-            f"Sample query returned only {len(rows)} rows; expected {sample_limit}."
-        )
+    # Scan a small candidate window and return the first fully labelled records.
+    # A valid SPARQL row can still lack a label in the selected languages.
+    # This mode deliberately does not modify src/data.js.
+    candidate_limit = min(50, max(sample_limit * 10, 10))
+    rows = fetch_page("", "", limit=candidate_limit)
+    if not rows:
+        raise RuntimeError("Sample query returned no candidate rows.")
 
     qids = []
     for row in rows:
@@ -220,12 +219,32 @@ def run_sample(sample_limit):
     entities = fetch_entities(qids)
 
     records = []
+    missing_character_labels = 0
+    missing_work_labels = 0
     for row in rows:
+        character_uri = row.get("character", {}).get("value", "")
+        work_uri = work_binding(row).get("value", "")
+        character_qid = character_uri.rsplit("/", 1)[-1] if character_uri else ""
+        work_qid = work_uri.rsplit("/", 1)[-1] if work_uri else ""
+        character_name = preferred_text(entities.get(character_qid, {}), "labels")
+        work_name = preferred_text(entities.get(work_qid, {}), "labels")
+        if not character_name:
+            missing_character_labels += 1
+        if not work_name:
+            missing_work_labels += 1
+
         record = build_record(row, entities)
         if record:
             records.append(record)
+            if len(records) >= sample_limit:
+                break
 
     print("Sample result fields: " + ", ".join(sorted(rows[0].keys())), flush=True)
+    print(
+        f"Sample candidates={len(rows)}, missing_character_labels={missing_character_labels}, "
+        f"missing_work_labels={missing_work_labels}",
+        flush=True,
+    )
     for index, record in enumerate(records, 1):
         print(
             f"SAMPLE {index}: {json.dumps({'id': record['id'], 'name': record['name'], 'anime': record['anime']}, ensure_ascii=False)}",
@@ -233,12 +252,12 @@ def run_sample(sample_limit):
         )
     if len(records) != sample_limit:
         raise RuntimeError(
-            f"Sample validation failed: {len(records)}/{sample_limit} rows had "
-            "both character and work labels. Database was not changed."
+            f"Sample validation failed: found {len(records)}/{sample_limit} fully labelled "
+            f"records among {len(rows)} candidates. Database was not changed."
         )
     print(
         f"Sample validation passed: {len(records)} records have character names "
-        "and work titles. src/data.js was not modified.",
+        f"and work titles. src/data.js was not modified.",
         flush=True,
     )
 
