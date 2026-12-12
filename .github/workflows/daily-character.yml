@@ -45,8 +45,12 @@ jobs:
         if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'sample')
         run: python3 scripts/add_one_character.py --self-test
 
-      - name: Validate 1 sample record
-        if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'sample')
+      - name: Import one verified character
+        if: github.event_name == 'push'
+        run: python3 scripts/add_one_character.py --import-one
+
+      - name: Validate 5 sample records
+        if: github.event_name == 'workflow_dispatch' && inputs.mode == 'sample'
         run: python3 scripts/add_one_character.py --sample 5
 
       - name: Preflight full character catalogue (read-only)
@@ -54,11 +58,11 @@ jobs:
         run: python3 scripts/add_one_character.py --preflight
 
       - name: Sync full character catalogue
-        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'full')
+        if: github.event_name == 'push' || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'full')
         run: python3 scripts/add_one_character.py
 
       - name: Commit updated catalogue
-        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'full')
+        if: github.event_name == 'push' || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'full')
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
