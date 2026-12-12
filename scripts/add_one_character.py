@@ -86,7 +86,10 @@ def request_json(url, data=None, description="Wikidata request"):
             last_error = error
             if error.code not in (429, 500, 502, 503, 504):
                 raise RuntimeError(f"{description} failed: HTTP {error.code}") from error
-        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as error:
+        except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError) as error:
+            # RemoteDisconnected / connection resets may escape urllib as
+            # http.client errors rather than URLError. Treat them as transient
+            # so the same SPARQL page is retried with the current cursor.
             last_error = error
 
         if attempt + 1 < MAX_RETRIES:
