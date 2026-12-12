@@ -275,6 +275,73 @@ def run_sample(sample_limit):
     )
 
 
+
+def run_import_one():
+    """Fetch and persist exactly one complete, previously unseen character."""
+    existing, _last_sync = read_database()
+    known_ids = {
+        str(item.get("sourceId") or item.get("id"))
+        for item in existing
+        if item.get("sourceId") or item.get("id")
+    }
+    rows = fetch_page("", "", limit=10)
+    if not rows:
+        raise RuntimeError("Wikidata returned no candidates; database was not changed.")
+
+    qids = []
+    for row in rows:
+        character_uri = row.get("character", {}).get("value", "")
+        if character_uri:
+            qids.append(character_uri.rsplit("/", 1)[-1])
+        qids.extend(uri.rsplit("/", 1)[-1] for uri in work_uris(row))
+    entities = fetch_entities(qids)
+
+    record = None
+    for row in rows:
+        candidate = build_record(row, entities)
+        if candidate and candidate["sourceId"] not in known_ids:
+            record = candidate
+            break
+    if not record:
+        raise RuntimeError(
+            "No complete, unseen character was found among 10 candidates; "
+            "database was not changed."
+        )
+
+    combined = existing + [record]
+    combined.sort(
+        key=lambda item: (
+            item.get("name", "").casefold(),
+            str(item.get("sourceId") or item.get("id")),
+        )
+    )
+    sync_started = (
+        datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    )
+    output = (
+        "// Wikidata character catalogue; records follow the website's character schema.\\n"
+        "// Weekly sync appends unseen IDs only; existing records are not overwritten.\\n"
+        "export const CHARACTERS = "
+        + json.dumps(combined, ensure_ascii=False, indent=2)
+        + ";\\n"
+        + f'export const LAST_SYNC = "{sync_started}";\\n'
+        + "export const RARITY_ORDER = {UR:5,SSR:4,SR:3,R:2,N:1};\\n"
+        + "export const RARITY_RATES = [];\\n"
+    )
+    temp_file = DATA_FILE.with_suffix(".js.tmp")
+    temp_file.write_text(output, encoding="utf-8")
+    temp_file.replace(DATA_FILE)
+    print(
+        "One-record import complete: "
+        + json.dumps(
+            {"id": record["id"], "name": record["name"], "anime": record["anime"],
+             "total": len(combined)},
+            ensure_ascii=False,
+        ),
+        flush=True,
+    )
+
+
 def serialize_pending_queue(pending):
     """Return stable JSON for the retry queue without writing to disk."""
     return json.dumps(pending, ensure_ascii=False, indent=2) + "\n"
@@ -322,7 +389,7 @@ def run_self_test():
     )
 
 
-def main(sample_limit=None, self_test=False, preflight=False):
+def main(sample_limit=None, self_test=False, preflight=False, import_one=False):
     if self_test:
         run_self_test()
         return
@@ -509,11 +576,11 @@ if __name__ == "__main__":
     try:
         if args.sample is not None and args.sample <= 0:
             parser.error("--sample must be a positive integer")
-        if args.self_test and (args.sample is not None or args.preflight):
+        if args.self_test and (args.sample is not None or args.preflight or args.import_one):
             parser.error("--self-test cannot be combined with --sample or --preflight")
-        if args.sample is not None and args.preflight:
+        if args.sample is not None and (args.preflight or args.import_one):
             parser.error("--sample cannot be combined with --preflight")
-        sys.exit(main(sample_limit=args.sample, self_test=args.self_test, preflight=args.preflight))
+        sys.exit(main(sample_limit=args.sample, self_test=args.self_test, preflight=args.preflight, import_one=args.import_one))
     except Exception as error:
         print(f"Wikidata catalogue sync failed: {error}", file=sys.stderr)
         sys.exit(1)
