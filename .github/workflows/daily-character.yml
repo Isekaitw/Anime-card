@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "Run a one-record validation or the full catalogue import"
+        description: "Import one verified character on push; validate or sync manually"
         required: true
         type: choice
         options:
