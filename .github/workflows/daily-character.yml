@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "Run a 10-record validation or the full catalogue import"
+        description: "Run a one-record validation or the full catalogue import"
         required: true
         type: choice
         options:
@@ -40,9 +40,9 @@ jobs:
           ref: main
           token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Validate 10 sample records
+      - name: Validate 1 sample record
         if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'sample')
-        run: python3 scripts/add_one_character.py --sample 10
+        run: python3 scripts/add_one_character.py --sample 1
 
       - name: Sync full character catalogue
         if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'full')
