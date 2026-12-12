@@ -27,7 +27,7 @@ API_BATCH_SIZE = 50
 MAX_RETRIES = 6
 PAGE_DELAY_SECONDS = 3
 API_BATCH_DELAY_SECONDS = 1
-LANGUAGES = ("zh-tw", "zh-hant", "zh", "en", "ja")
+LANGUAGES = ("zh-tw", "zh-hant", "zh-hk", "zh-mo", "zh", "zh-cn", "en", "en-gb", "ja")
 USER_AGENT = (
     "SweetPotatoAnimeArchive/1.1 "
     "(https://github.com/Isekaitw/Anime-card; GitHub Actions catalogue sync)"
@@ -378,7 +378,7 @@ def main(sample_limit=None):
     pending_temp.write_text(pending_output, encoding="utf-8")
     pending_temp.replace(PENDING_FILE)
 
-    if first_import and not added:
+    if first_import and not added and not pending:
         raise RuntimeError(
             f"Initial import found no records with both character and work labels "
             f"after {pages} page(s); database left unchanged. "
