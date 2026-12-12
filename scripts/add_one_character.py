@@ -319,14 +319,14 @@ def run_import_one():
         datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
     )
     output = (
-        "// Wikidata character catalogue; records follow the website's character schema.\\n"
-        "// Weekly sync appends unseen IDs only; existing records are not overwritten.\\n"
+        "// Wikidata character catalogue; records follow the website's character schema.\n"
+        "// Weekly sync appends unseen IDs only; existing records are not overwritten.\n"
         "export const CHARACTERS = "
         + json.dumps(combined, ensure_ascii=False, indent=2)
-        + ";\\n"
-        + f'export const LAST_SYNC = "{sync_started}";\\n'
-        + "export const RARITY_ORDER = {UR:5,SSR:4,SR:3,R:2,N:1};\\n"
-        + "export const RARITY_RATES = [];\\n"
+        + ";\n"
+        + f'export const LAST_SYNC = "{sync_started}";\n'
+        + "export const RARITY_ORDER = {UR:5,SSR:4,SR:3,R:2,N:1};\n"
+        + "export const RARITY_RATES = [];\n"
     )
     temp_file = DATA_FILE.with_suffix(".js.tmp")
     temp_file.write_text(output, encoding="utf-8")
@@ -392,6 +392,9 @@ def run_self_test():
 def main(sample_limit=None, self_test=False, preflight=False, import_one=False):
     if self_test:
         run_self_test()
+        return
+    if import_one:
+        run_import_one()
         return
     if sample_limit:
         run_sample(sample_limit)
@@ -560,6 +563,11 @@ if __name__ == "__main__":
         "--self-test",
         action="store_true",
         help="run offline importer logic tests without network or file writes",
+    )
+    parser.add_argument(
+        "--import-one",
+        action="store_true",
+        help="fetch and save exactly one complete, unseen character",
     )
     parser.add_argument(
         "--preflight",
