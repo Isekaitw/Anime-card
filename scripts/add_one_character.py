@@ -19,6 +19,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA_FILE = ROOT / "src" / "data.js"
+PENDING_FILE = ROOT / "scripts" / "pending_characters.json"
 SPARQL_ENDPOINT = "https://query.wikidata.org/sparql"
 API_ENDPOINT = "https://www.wikidata.org/w/api.php"
 PAGE_SIZE = 100
@@ -33,7 +34,7 @@ USER_AGENT = (
 )
 
 BASE_QUERY = """
-SELECT ?character (SAMPLE(?work) AS ?work)
+SELECT ?character (GROUP_CONCAT(DISTINCT STR(?work); SEPARATOR="|") AS ?works)
 WHERE {
   ?character wdt:P31/wdt:P279* wd:Q95074 .
   ?character wdt:P1441 ?work .
@@ -160,23 +161,30 @@ def preferred_text(entity, field):
     return ""
 
 
-def work_binding(row):
-    # Accept both the intended alias and the field name returned by older query responses.
-    return row.get("work") or row.get("sampleWork") or {}
+def work_uris(row):
+    # New query returns all related works; retain compatibility with older responses.
+    grouped = row.get("works", {}).get("value", "")
+    if grouped:
+        return [value for value in grouped.split("|") if value.startswith("http")]
+    legacy = (row.get("work") or row.get("sampleWork") or {}).get("value", "")
+    return [legacy] if legacy else []
 
 
 def build_record(row, entities):
     character_uri = row.get("character", {}).get("value", "")
-    work_uri = work_binding(row).get("value", "")
-    if not character_uri or not work_uri:
+    candidate_work_uris = work_uris(row)
+    if not character_uri or not candidate_work_uris:
         return None
 
     qid = character_uri.rsplit("/", 1)[-1]
-    work_qid = work_uri.rsplit("/", 1)[-1]
     character_entity = entities.get(qid, {})
-    work_entity = entities.get(work_qid, {})
     name = preferred_text(character_entity, "labels")
-    work = preferred_text(work_entity, "labels")
+    work = ""
+    for work_uri in candidate_work_uris:
+        work_qid = work_uri.rsplit("/", 1)[-1]
+        work = preferred_text(entities.get(work_qid, {}), "labels")
+        if work:
+            break
 
     # Never turn an identifier into a display name or invent a work title.
     if not name or not work or re.fullmatch(r"Q\d+", name) or re.fullmatch(r"Q\d+", work):
@@ -210,12 +218,10 @@ def run_sample(sample_limit):
 
     qids = []
     for row in rows:
-        for uri in (
-            row.get("character", {}).get("value", ""),
-            work_binding(row).get("value", ""),
-        ):
-            if uri:
-                qids.append(uri.rsplit("/", 1)[-1])
+        character_uri = row.get("character", {}).get("value", "")
+        if character_uri:
+            qids.append(character_uri.rsplit("/", 1)[-1])
+        qids.extend(uri.rsplit("/", 1)[-1] for uri in work_uris(row))
     entities = fetch_entities(qids)
 
     records = []
@@ -223,11 +229,13 @@ def run_sample(sample_limit):
     missing_work_labels = 0
     for row in rows:
         character_uri = row.get("character", {}).get("value", "")
-        work_uri = work_binding(row).get("value", "")
         character_qid = character_uri.rsplit("/", 1)[-1] if character_uri else ""
-        work_qid = work_uri.rsplit("/", 1)[-1] if work_uri else ""
         character_name = preferred_text(entities.get(character_qid, {}), "labels")
-        work_name = preferred_text(entities.get(work_qid, {}), "labels")
+        work_name = next((
+            preferred_text(entities.get(uri.rsplit("/", 1)[-1], {}), "labels")
+            for uri in work_uris(row)
+            if preferred_text(entities.get(uri.rsplit("/", 1)[-1], {}), "labels")
+        ), "")
         if not character_name:
             missing_character_labels += 1
         if not work_name:
@@ -284,6 +292,39 @@ def main(sample_limit=None):
     pages = 0
     added = []
     skipped_missing_labels = 0
+    pending = {}
+    if PENDING_FILE.exists():
+        try:
+            previous_pending = json.loads(PENDING_FILE.read_text(encoding="utf-8"))
+            if isinstance(previous_pending, dict):
+                pending.update(previous_pending)
+        except (json.JSONDecodeError, OSError) as error:
+            raise RuntimeError(f"Could not read pending retry file: {error}") from error
+
+    # Retry incomplete records saved by the previous sync.
+    if pending:
+        retry_qids = []
+        for qid, work_ids in pending.items():
+            retry_qids.append(qid)
+            retry_qids.extend(work_ids if isinstance(work_ids, list) else [])
+        retry_entities = fetch_entities(retry_qids)
+        still_pending = {}
+        for qid, work_ids in pending.items():
+            work_ids = work_ids if isinstance(work_ids, list) else []
+            row = {
+                "character": {"value": "http://www.wikidata.org/entity/" + qid},
+                "works": {"value": "|".join(
+                    "http://www.wikidata.org/entity/" + wid for wid in work_ids
+                )},
+            }
+            record = build_record(row, retry_entities)
+            if record and qid not in known_ids:
+                added.append(record)
+                known_ids.add(qid)
+            elif not record:
+                still_pending[qid] = work_ids
+        pending = still_pending
+        print(f"Pending retry: recovered={len(added)}, still_pending={len(pending)}", flush=True)
 
     while True:
         rows = fetch_page(cursor, "" if first_import else last_sync)
@@ -293,12 +334,10 @@ def main(sample_limit=None):
 
         qids = []
         for row in rows:
-            for uri in (
-                row.get("character", {}).get("value", ""),
-                work_binding(row).get("value", ""),
-            ):
-                if uri:
-                    qids.append(uri.rsplit("/", 1)[-1])
+            character_uri = row.get("character", {}).get("value", "")
+            if character_uri:
+                qids.append(character_uri.rsplit("/", 1)[-1])
+            qids.extend(uri.rsplit("/", 1)[-1] for uri in work_uris(row))
         entities = fetch_entities(qids)
 
         page_added = 0
@@ -312,6 +351,7 @@ def main(sample_limit=None):
             if not record:
                 page_skipped += 1
                 skipped_missing_labels += 1
+                pending[qid] = [uri.rsplit("/", 1)[-1] for uri in work_uris(row)]
                 continue
             known_ids.add(record["sourceId"])
             added.append(record)
@@ -332,6 +372,11 @@ def main(sample_limit=None):
         if len(rows) < PAGE_SIZE:
             break
         time.sleep(PAGE_DELAY_SECONDS)
+
+    pending_output = json.dumps(pending, ensure_ascii=False, indent=2) + "\n"
+    pending_temp = PENDING_FILE.with_suffix(".json.tmp")
+    pending_temp.write_text(pending_output, encoding="utf-8")
+    pending_temp.replace(PENDING_FILE)
 
     if first_import and not added:
         raise RuntimeError(
@@ -364,7 +409,8 @@ def main(sample_limit=None):
     print(
         f"{mode} complete: {len(added)} new records added; "
         f"{len(combined)} total characters across {pages} page(s). "
-        f"Skipped {skipped_missing_labels} rows with missing labels.",
+        f"Skipped {skipped_missing_labels} rows with missing labels; "
+        f"{len(pending)} IDs saved for retry.",
         flush=True,
     )
 
