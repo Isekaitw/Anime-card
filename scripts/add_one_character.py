@@ -34,6 +34,8 @@ USER_AGENT = (
 )
 
 BASE_QUERY = """
+PREFIX schema: <http://schema.org/>
+PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
 SELECT ?character (GROUP_CONCAT(DISTINCT STR(?work); SEPARATOR="|") AS ?works)
 WHERE {
   ?character wdt:P31/wdt:P279* wd:Q95074 .
@@ -270,7 +272,57 @@ def run_sample(sample_limit):
     )
 
 
-def main(sample_limit=None):
+def serialize_pending_queue(pending):
+    """Return stable JSON for the retry queue without writing to disk."""
+    return json.dumps(pending, ensure_ascii=False, indent=2) + "\n"
+
+
+def run_self_test():
+    """Exercise record selection and retry-queue serialization without network or file writes."""
+    character_qid = "Q123"
+    first_work_qid = "Q456"
+    second_work_qid = "Q789"
+    row = {
+        "character": {"value": f"http://www.wikidata.org/entity/{character_qid}"},
+        "works": {"value": "|".join((
+            f"http://www.wikidata.org/entity/{first_work_qid}",
+            f"http://www.wikidata.org/entity/{second_work_qid}",
+        ))},
+    }
+    entities = {
+        character_qid: {
+            "labels": {"zh-tw": {"value": "測試角色"}},
+            "descriptions": {"zh-tw": {"value": "測試描述"}},
+        },
+        first_work_qid: {"labels": {}},
+        second_work_qid: {"labels": {"zh-hant": {"value": "測試作品"}}},
+    }
+    record = build_record(row, entities)
+    assert record and record["name"] == "測試角色"
+    assert record["anime"] == "測試作品"
+    assert record["id"] == character_qid
+
+    legacy_row = {
+        "character": row["character"],
+        "work": {"value": f"http://www.wikidata.org/entity/{second_work_qid}"},
+    }
+    assert work_uris(legacy_row) == [legacy_row["work"]["value"]]
+
+    incomplete = {"Q999": ["Q456"]}
+    assert json.loads(serialize_pending_queue(incomplete)) == incomplete
+    assert build_record(row, {character_qid: entities[character_qid]}) is None
+
+    print(
+        "Self-test passed: multilingual labels, fallback across works, "
+        "legacy SPARQL shape, incomplete-record handling, and retry-queue JSON.",
+        flush=True,
+    )
+
+
+def main(sample_limit=None, self_test=False):
+    if self_test:
+        run_self_test()
+        return
     if sample_limit:
         run_sample(sample_limit)
         return
@@ -351,7 +403,8 @@ def main(sample_limit=None):
             if not record:
                 page_skipped += 1
                 skipped_missing_labels += 1
-                pending[qid] = [uri.rsplit("/", 1)[-1] for uri in work_uris(row)]
+                if qid:
+                    pending[qid] = [uri.rsplit("/", 1)[-1] for uri in work_uris(row)]
                 continue
             known_ids.add(record["sourceId"])
             added.append(record)
@@ -373,7 +426,7 @@ def main(sample_limit=None):
             break
         time.sleep(PAGE_DELAY_SECONDS)
 
-    pending_output = json.dumps(pending, ensure_ascii=False, indent=2) + "\n"
+    pending_output = serialize_pending_queue(pending)
     pending_temp = PENDING_FILE.with_suffix(".json.tmp")
     pending_temp.write_text(pending_output, encoding="utf-8")
     pending_temp.replace(PENDING_FILE)
@@ -418,6 +471,11 @@ def main(sample_limit=None):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Sync the Wikidata character catalogue.")
     parser.add_argument(
+        "--self-test",
+        action="store_true",
+        help="run offline importer logic tests without network or file writes",
+    )
+    parser.add_argument(
         "--sample",
         type=int,
         metavar="N",
@@ -427,7 +485,9 @@ if __name__ == "__main__":
     try:
         if args.sample is not None and args.sample <= 0:
             parser.error("--sample must be a positive integer")
-        sys.exit(main(sample_limit=args.sample))
+        if args.self_test and args.sample is not None:
+            parser.error("--self-test cannot be combined with --sample")
+        sys.exit(main(sample_limit=args.sample, self_test=args.self_test))
     except Exception as error:
         print(f"Wikidata catalogue sync failed: {error}", file=sys.stderr)
         sys.exit(1)
