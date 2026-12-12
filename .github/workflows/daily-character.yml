@@ -16,6 +16,7 @@ on:
         type: choice
         options:
           - sample
+          - preflight
           - full
         default: sample
 
@@ -47,6 +48,10 @@ jobs:
       - name: Validate 1 sample record
         if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'sample')
         run: python3 scripts/add_one_character.py --sample 1
+
+      - name: Preflight full character catalogue (read-only)
+        if: github.event_name == 'workflow_dispatch' && inputs.mode == 'preflight'
+        run: python3 scripts/add_one_character.py --preflight
 
       - name: Sync full character catalogue
         if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'full')
