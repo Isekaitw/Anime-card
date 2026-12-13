@@ -20,6 +20,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 DATA_FILE = ROOT / "src" / "data.js"
 PENDING_FILE = ROOT / "scripts" / "pending_characters.json"
+RAW_FILE = ROOT / "scripts" / "wikidata_raw_snapshot.jsonl"
 SPARQL_ENDPOINT = "https://query.wikidata.org/sparql"
 API_ENDPOINT = "https://www.wikidata.org/w/api.php"
 PAGE_SIZE = 100
@@ -342,6 +343,115 @@ def run_import_one():
     )
 
 
+def run_download_raw():
+    """Capture the complete matching Wikidata result set before parsing any records."""
+    if RAW_FILE.exists():
+        RAW_FILE.unlink()
+    cursor = ""
+    pages = 0
+    total_rows = 0
+    with RAW_FILE.open("w", encoding="utf-8") as raw:
+        raw.write(json.dumps({"type": "metadata", "format": 1,
+                              "captured_at": datetime.now(timezone.utc).isoformat()},
+                             ensure_ascii=False) + "\\n")
+        while True:
+            rows = fetch_page(cursor, "")
+            if not rows:
+                break
+            qids = []
+            for row in rows:
+                character_uri = row.get("character", {}).get("value", "")
+                if character_uri:
+                    qids.append(character_uri.rsplit("/", 1)[-1])
+                qids.extend(uri.rsplit("/", 1)[-1] for uri in work_uris(row))
+            entities = fetch_entities(qids)
+            for row in rows:
+                needed = []
+                character_uri = row.get("character", {}).get("value", "")
+                if character_uri:
+                    needed.append(character_uri.rsplit("/", 1)[-1])
+                needed.extend(uri.rsplit("/", 1)[-1] for uri in work_uris(row))
+                subset = {qid: entities[qid] for qid in set(needed) if qid in entities}
+                raw.write(json.dumps({"type": "record", "row": row, "entities": subset},
+                                     ensure_ascii=False) + "\\n")
+            raw.flush()
+            pages += 1
+            total_rows += len(rows)
+            print(f"Raw capture page {pages}: {len(rows)} rows; total={total_rows}", flush=True)
+            next_cursor = rows[-1]["character"]["value"]
+            if next_cursor <= cursor:
+                raise RuntimeError("Wikidata pagination cursor did not advance.")
+            cursor = next_cursor
+            if len(rows) < PAGE_SIZE:
+                break
+            time.sleep(PAGE_DELAY_SECONDS)
+        raw.write(json.dumps({"type": "complete", "pages": pages,
+                              "rows": total_rows}, ensure_ascii=False) + "\\n")
+    print(f"Raw capture complete: {pages} pages, {total_rows} rows saved to {RAW_FILE}.",
+          flush=True)
+
+
+def run_parse_raw():
+    """Parse only a fully completed raw snapshot; write the catalogue after validation."""
+    if not RAW_FILE.exists():
+        raise RuntimeError("Raw snapshot not found; run --download-raw first.")
+    existing, _last_sync = read_database()
+    known_ids = {
+        str(item.get("sourceId") or item.get("id"))
+        for item in existing
+        if item.get("sourceId") or item.get("id")
+    }
+    records = []
+    complete = None
+    row_count = 0
+    with RAW_FILE.open(encoding="utf-8") as raw:
+        for line_number, line in enumerate(raw, 1):
+            if not line.strip():
+                continue
+            item = json.loads(line)
+            if item.get("type") == "record":
+                row_count += 1
+                record = build_record(item.get("row", {}), item.get("entities", {}))
+                if record and record["sourceId"] not in known_ids:
+                    known_ids.add(record["sourceId"])
+                    records.append(record)
+            elif item.get("type") == "complete":
+                complete = item
+    if not complete or complete.get("rows") != row_count:
+        raise RuntimeError(
+            f"Raw snapshot is incomplete or corrupt ({row_count} rows parsed); "
+            "formal database was not changed."
+        )
+    combined = existing + records
+    combined.sort(key=lambda item: (
+        item.get("name", "").casefold(),
+        str(item.get("sourceId") or item.get("id")),
+    ))
+    if not records and not existing:
+        raise RuntimeError(
+            "Complete raw snapshot produced zero valid records; formal database was not changed."
+        )
+    sync_started = datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    output = (
+        "// Wikidata character catalogue; records follow the website's character schema.\\n"
+        "// Weekly sync appends unseen IDs only; existing records are not overwritten.\\n"
+        "export const CHARACTERS = "
+        + json.dumps(combined, ensure_ascii=False, indent=2)
+        + ";\\n"
+        + f'export const LAST_SYNC = "{sync_started}";\\n'
+        + "export const RARITY_ORDER = {UR:5,SSR:4,SR:3,R:2,N:1};\\n"
+        + "export const RARITY_RATES = [];\\n"
+    )
+    temp_file = DATA_FILE.with_suffix(".js.tmp")
+    temp_file.write_text(output, encoding="utf-8")
+    temp_file.replace(DATA_FILE)
+    print(
+        f"Offline parse complete: raw_rows={row_count}, valid_new={len(records)}, "
+        f"duplicates_or_invalid={row_count - len(records)}, total={len(combined)}.",
+        flush=True,
+    )
+
+
 def serialize_pending_queue(pending):
     """Return stable JSON for the retry queue without writing to disk."""
     return json.dumps(pending, ensure_ascii=False, indent=2) + "\n"
@@ -389,7 +499,7 @@ def run_self_test():
     )
 
 
-def main(sample_limit=None, self_test=False, preflight=False, import_one=False):
+def main(sample_limit=None, self_test=False, preflight=False, import_one=False, download_raw=False, parse_raw=False):
     if self_test:
         run_self_test()
         return
@@ -584,11 +694,11 @@ if __name__ == "__main__":
     try:
         if args.sample is not None and args.sample <= 0:
             parser.error("--sample must be a positive integer")
-        if args.self_test and (args.sample is not None or args.preflight or args.import_one):
+        if args.self_test and (args.sample is not None or args.preflight or args.import_one or args.download_raw or args.parse_raw):
             parser.error("--self-test cannot be combined with --sample or --preflight")
-        if args.sample is not None and (args.preflight or args.import_one):
+        if args.sample is not None and (args.preflight or args.import_one or args.download_raw or args.parse_raw):
             parser.error("--sample cannot be combined with --preflight")
-        sys.exit(main(sample_limit=args.sample, self_test=args.self_test, preflight=args.preflight, import_one=args.import_one))
+        sys.exit(main(sample_limit=args.sample, self_test=args.self_test, preflight=args.preflight, import_one=args.import_one, download_raw=args.download_raw, parse_raw=args.parse_raw))
     except Exception as error:
         print(f"Wikidata catalogue sync failed: {error}", file=sys.stderr)
         sys.exit(1)
