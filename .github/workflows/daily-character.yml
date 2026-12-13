@@ -68,7 +68,7 @@ jobs:
           retention-days: 30
 
       - name: Parse completed raw snapshot offline
-        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && (inputs.mode == 'snapshot' || inputs.mode == 'full'))
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[run-snapshot]') || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && (inputs.mode == 'snapshot' || inputs.mode == 'full'))
         run: python3 scripts/add_one_character.py --parse-raw
 
       - name: Commit updated catalogue
