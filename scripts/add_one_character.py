@@ -345,15 +345,18 @@ def run_import_one():
 
 def run_download_raw():
     """Capture the complete matching Wikidata result set before parsing any records."""
-    if RAW_FILE.exists():
-        RAW_FILE.unlink()
+    # Write to a temporary file and publish it only after the completion
+    # marker is flushed. A failed capture must not destroy the last good snapshot.
+    temp_raw = RAW_FILE.with_suffix(".jsonl.tmp")
+    if temp_raw.exists():
+        temp_raw.unlink()
     cursor = ""
     pages = 0
     total_rows = 0
-    with RAW_FILE.open("w", encoding="utf-8") as raw:
+    with temp_raw.open("w", encoding="utf-8") as raw:
         raw.write(json.dumps({"type": "metadata", "format": 1,
                               "captured_at": datetime.now(timezone.utc).isoformat()},
-                             ensure_ascii=False) + "\\n")
+                             ensure_ascii=False) + "\n")
         while True:
             rows = fetch_page(cursor, "")
             if not rows:
@@ -373,7 +376,7 @@ def run_download_raw():
                 needed.extend(uri.rsplit("/", 1)[-1] for uri in work_uris(row))
                 subset = {qid: entities[qid] for qid in set(needed) if qid in entities}
                 raw.write(json.dumps({"type": "record", "row": row, "entities": subset},
-                                     ensure_ascii=False) + "\\n")
+                                     ensure_ascii=False) + "\n")
             raw.flush()
             pages += 1
             total_rows += len(rows)
@@ -386,7 +389,8 @@ def run_download_raw():
                 break
             time.sleep(PAGE_DELAY_SECONDS)
         raw.write(json.dumps({"type": "complete", "pages": pages,
-                              "rows": total_rows}, ensure_ascii=False) + "\\n")
+                              "rows": total_rows}, ensure_ascii=False) + "\n")
+    temp_raw.replace(RAW_FILE)
     print(f"Raw capture complete: {pages} pages, {total_rows} rows saved to {RAW_FILE}.",
           flush=True)
 
@@ -500,6 +504,16 @@ def run_self_test():
 
 
 def main(sample_limit=None, self_test=False, preflight=False, import_one=False, download_raw=False, parse_raw=False):
+    # These modes must run before read_database(): raw capture is read-only,
+    # while offline parsing is the only mode allowed to write the catalogue.
+    if download_raw and parse_raw:
+        raise RuntimeError("--download-raw and --parse-raw cannot be combined.")
+    if download_raw:
+        run_download_raw()
+        return
+    if parse_raw:
+        run_parse_raw()
+        return
     if self_test:
         run_self_test()
         return
