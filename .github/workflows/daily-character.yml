@@ -50,6 +50,10 @@ jobs:
         if: github.event_name == 'workflow_dispatch' && inputs.mode == 'sample'
         run: python3 scripts/add_one_character.py --sample 5
 
+      - name: Validate one sample record
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[run-one-test]')
+        run: python3 scripts/add_one_character.py --sample 1
+
       - name: Preflight full character catalogue (read-only)
         if: github.event_name == 'workflow_dispatch' && inputs.mode == 'preflight'
         run: python3 scripts/add_one_character.py --preflight
