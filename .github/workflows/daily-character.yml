@@ -11,12 +11,13 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "Import one verified character on push; validate or sync manually"
+        description: "Validate, capture a complete raw snapshot, or run a full sync"
         required: true
         type: choice
         options:
           - sample
           - preflight
+          - snapshot
           - full
         default: sample
 
@@ -45,10 +46,6 @@ jobs:
         if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'sample')
         run: python3 scripts/add_one_character.py --self-test
 
-      - name: Import one verified character
-        if: github.event_name == 'push'
-        run: python3 scripts/add_one_character.py --import-one
-
       - name: Validate 5 sample records
         if: github.event_name == 'workflow_dispatch' && inputs.mode == 'sample'
         run: python3 scripts/add_one_character.py --sample 5
@@ -57,9 +54,22 @@ jobs:
         if: github.event_name == 'workflow_dispatch' && inputs.mode == 'preflight'
         run: python3 scripts/add_one_character.py --preflight
 
-      - name: Sync full character catalogue
-        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'full')
-        run: python3 scripts/add_one_character.py
+      - name: Capture complete raw Wikidata snapshot
+        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && (inputs.mode == 'snapshot' || inputs.mode == 'full'))
+        run: python3 scripts/add_one_character.py --download-raw
+
+      - name: Preserve raw snapshot as workflow artifact
+        if: success() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && (inputs.mode == 'snapshot' || inputs.mode == 'full')))
+        uses: actions/upload-artifact@v4
+        with:
+          name: wikidata-raw-snapshot
+          path: scripts/wikidata_raw_snapshot.jsonl
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Parse completed raw snapshot offline
+        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && (inputs.mode == 'snapshot' || inputs.mode == 'full'))
+        run: python3 scripts/add_one_character.py --parse-raw
 
       - name: Commit updated catalogue
         if: github.event_name == 'push' || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'full')
