@@ -680,6 +680,14 @@ if __name__ == "__main__":
         help="fetch and save exactly one complete, unseen character",
     )
     parser.add_argument(
+        "--download-raw", action="store_true",
+        help="capture all matching Wikidata rows and labels into a raw JSONL snapshot",
+    )
+    parser.add_argument(
+        "--parse-raw", action="store_true",
+        help="parse a completed local raw snapshot and update the catalogue",
+    )
+    parser.add_argument(
         "--preflight",
         action="store_true",
         help="scan the full Wikidata catalogue and report import counts without writing files",
