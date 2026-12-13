@@ -395,6 +395,67 @@ def run_download_raw():
           flush=True)
 
 
+def run_hydrate_raw():
+    """Restore labels for a saved snapshot without repeating the SPARQL download."""
+    if not RAW_FILE.exists():
+        raise RuntimeError("Raw snapshot not found.")
+    metadata = None
+    complete = None
+    rows = []
+    with RAW_FILE.open(encoding="utf-8") as source:
+        for line in source:
+            if not line.strip():
+                continue
+            item = json.loads(line)
+            if item.get("type") == "metadata":
+                metadata = item
+            elif item.get("type") == "record":
+                rows.append(item)
+            elif item.get("type") == "complete":
+                complete = item
+    if not metadata or not complete or complete.get("rows") != len(rows):
+        raise RuntimeError("Saved snapshot is incomplete or corrupt; hydration stopped.")
+
+    temp = RAW_FILE.with_suffix(".hydrated.jsonl.tmp")
+    hydrated = 0
+    saved_entities = 0
+    try:
+        with temp.open("w", encoding="utf-8") as output:
+            output.write(json.dumps(metadata, ensure_ascii=False) + "\\n")
+            for start in range(0, len(rows), 50):
+                chunk = rows[start:start + 50]
+                qids = []
+                for item in chunk:
+                    row = item.get("row", {})
+                    char_uri = row.get("character", {}).get("value", "")
+                    if char_uri:
+                        qids.append(char_uri.rsplit("/", 1)[-1])
+                    qids.extend(uri.rsplit("/", 1)[-1] for uri in work_uris(row))
+                entities = fetch_entities(qids)
+                for item in chunk:
+                    row = item.get("row", {})
+                    needed = []
+                    char_uri = row.get("character", {}).get("value", "")
+                    if char_uri:
+                        needed.append(char_uri.rsplit("/", 1)[-1])
+                    needed.extend(uri.rsplit("/", 1)[-1] for uri in work_uris(row))
+                    subset = {qid: entities[qid] for qid in set(needed) if qid in entities}
+                    item["entities"] = subset
+                    saved_entities += len(subset)
+                    output.write(json.dumps(item, ensure_ascii=False) + "\\n")
+                    hydrated += 1
+                print(f"Hydrated {hydrated}/{len(rows)} rows; entity records saved={saved_entities}", flush=True)
+            if hydrated != complete["rows"] or not saved_entities:
+                raise RuntimeError(f"Hydration incomplete: rows={hydrated}, entity records={saved_entities}.")
+            output.write(json.dumps(complete, ensure_ascii=False) + "\\n")
+        temp.replace(RAW_FILE)
+    except Exception:
+        if temp.exists():
+            temp.unlink()
+        raise
+    print(f"Snapshot hydrated: {hydrated} rows; SPARQL was not queried again.", flush=True)
+
+
 def run_parse_raw():
     """Parse only a fully completed raw snapshot; write the catalogue after validation."""
     if not RAW_FILE.exists():
@@ -503,13 +564,16 @@ def run_self_test():
     )
 
 
-def main(sample_limit=None, self_test=False, preflight=False, import_one=False, download_raw=False, parse_raw=False):
+def main(sample_limit=None, self_test=False, preflight=False, import_one=False, download_raw=False, hydrate_raw=False, parse_raw=False):
     # These modes must run before read_database(): raw capture is read-only,
     # while offline parsing is the only mode allowed to write the catalogue.
-    if download_raw and parse_raw:
-        raise RuntimeError("--download-raw and --parse-raw cannot be combined.")
+    if sum((download_raw, hydrate_raw, parse_raw)) > 1:
+        raise RuntimeError("Raw download, hydration, and parsing are separate modes.")
     if download_raw:
         run_download_raw()
+        return
+    if hydrate_raw:
+        run_hydrate_raw()
         return
     if parse_raw:
         run_parse_raw()
@@ -698,6 +762,10 @@ if __name__ == "__main__":
         help="capture all matching Wikidata rows and labels into a raw JSONL snapshot",
     )
     parser.add_argument(
+        "--hydrate-raw", action="store_true",
+        help="restore entity labels in an existing raw snapshot without re-running SPARQL",
+    )
+    parser.add_argument(
         "--parse-raw", action="store_true",
         help="parse a completed local raw snapshot and update the catalogue",
     )
@@ -716,11 +784,11 @@ if __name__ == "__main__":
     try:
         if args.sample is not None and args.sample <= 0:
             parser.error("--sample must be a positive integer")
-        if args.self_test and (args.sample is not None or args.preflight or args.import_one or args.download_raw or args.parse_raw):
+        if args.self_test and (args.sample is not None or args.preflight or args.import_one or args.download_raw or args.hydrate_raw or args.parse_raw):
             parser.error("--self-test cannot be combined with --sample or --preflight")
-        if args.sample is not None and (args.preflight or args.import_one or args.download_raw or args.parse_raw):
+        if args.sample is not None and (args.preflight or args.import_one or args.download_raw or args.hydrate_raw or args.parse_raw):
             parser.error("--sample cannot be combined with --preflight")
-        sys.exit(main(sample_limit=args.sample, self_test=args.self_test, preflight=args.preflight, import_one=args.import_one, download_raw=args.download_raw, parse_raw=args.parse_raw))
+        sys.exit(main(sample_limit=args.sample, self_test=args.self_test, preflight=args.preflight, import_one=args.import_one, download_raw=args.download_raw, hydrate_raw=args.hydrate_raw, parse_raw=args.parse_raw))
     except Exception as error:
         print(f"Wikidata catalogue sync failed: {error}", file=sys.stderr)
         sys.exit(1)
