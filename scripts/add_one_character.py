@@ -151,7 +151,15 @@ def fetch_entities(qids):
         }
         url = API_ENDPOINT + "?" + urllib.parse.urlencode(params)
         payload = request_json(url, description="Wikidata entity API")
-        entities.update(payload.get("entities", {}))
+        if payload.get("error"):
+            raise RuntimeError("Wikidata entity API returned an error: " + str(payload["error"]))
+        batch_entities = payload.get("entities")
+        if not isinstance(batch_entities, dict):
+            raise RuntimeError("Wikidata entity API returned no entities object.")
+        missing = sorted(set(batch) - set(batch_entities))
+        if missing:
+            raise RuntimeError("Wikidata entity API omitted requested ID " + missing[0])
+        entities.update(batch_entities)
         if start + API_BATCH_SIZE < len(unique_ids):
             time.sleep(API_BATCH_DELAY_SECONDS)
     return entities
@@ -421,7 +429,7 @@ def run_hydrate_raw():
     saved_entities = 0
     try:
         with temp.open("w", encoding="utf-8") as output:
-            output.write(json.dumps(metadata, ensure_ascii=False) + "\\n")
+            output.write(json.dumps(metadata, ensure_ascii=False) + "\n")
             for start in range(0, len(rows), 50):
                 chunk = rows[start:start + 50]
                 qids = []
@@ -442,12 +450,12 @@ def run_hydrate_raw():
                     subset = {qid: entities[qid] for qid in set(needed) if qid in entities}
                     item["entities"] = subset
                     saved_entities += len(subset)
-                    output.write(json.dumps(item, ensure_ascii=False) + "\\n")
+                    output.write(json.dumps(item, ensure_ascii=False) + "\n")
                     hydrated += 1
                 print(f"Hydrated {hydrated}/{len(rows)} rows; entity records saved={saved_entities}", flush=True)
             if hydrated != complete["rows"] or not saved_entities:
                 raise RuntimeError(f"Hydration incomplete: rows={hydrated}, entity records={saved_entities}.")
-            output.write(json.dumps(complete, ensure_ascii=False) + "\\n")
+            output.write(json.dumps(complete, ensure_ascii=False) + "\n")
         temp.replace(RAW_FILE)
     except Exception:
         if temp.exists():
@@ -481,7 +489,7 @@ def run_import_one_raw():
         raise RuntimeError("No complete unseen record; database unchanged.")
     combined = sorted(existing + [candidate], key=lambda x: (x.get("name", "").casefold(), str(x.get("sourceId") or x.get("id"))))
     stamp = datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
-    output = "// Wikidata character catalogue.\\nexport const CHARACTERS = " + json.dumps(combined, ensure_ascii=False, indent=2) + ";\\n" + f'export const LAST_SYNC = "{stamp}";\\n' + "export const RARITY_ORDER = {UR:5,SSR:4,SR:3,R:2,N:1};\\nexport const RARITY_RATES = [];\\n"
+    output = "// Wikidata character catalogue.\nexport const CHARACTERS = " + json.dumps(combined, ensure_ascii=False, indent=2) + ";\n" + f'export const LAST_SYNC = "{stamp}";\n' + "export const RARITY_ORDER = {UR:5,SSR:4,SR:3,R:2,N:1};\nexport const RARITY_RATES = [];\n"
     temp = DATA_FILE.with_suffix(".js.tmp")
     temp.write_text(output, encoding="utf-8")
     temp.replace(DATA_FILE)
