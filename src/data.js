@@ -1,5 +1,108 @@
-// Wikidata character catalogue.
-export const CHARACTERS = [
+// Wikidata character catalogue.\nexport const CHARACTERS = [
+  {
+    "id": "Q100891244",
+    "sourceId": "Q100891244",
+    "sourceUrl": "https://www.wikidata.org/wiki/Q100891244",
+    "name": "Ageha Kurono",
+    "roman": "",
+    "anime": "十字架 + 吸血姬",
+    "rarity": "R",
+    "symbol": "✦",
+    "element": "待分類",
+    "bio": "fictional character from Rosario + Vampire",
+    "bg": "linear-gradient(145deg,#4b638b,#26324e)"
+  },
+  {
+    "id": "Q100902261",
+    "sourceId": "Q100902261",
+    "sourceUrl": "https://www.wikidata.org/wiki/Q100902261",
+    "name": "Minene Uryuu",
+    "roman": "",
+    "anime": "未來日記",
+    "rarity": "R",
+    "symbol": "✦",
+    "element": "待分類",
+    "bio": "fictional character from Future Diary",
+    "bg": "linear-gradient(145deg,#4b638b,#26324e)"
+  },
+  {
+    "id": "Q100902155",
+    "sourceId": "Q100902155",
+    "sourceUrl": "https://www.wikidata.org/wiki/Q100902155",
+    "name": "Saika Gasai",
+    "roman": "",
+    "anime": "未來日記",
+    "rarity": "R",
+    "symbol": "✦",
+    "element": "待分類",
+    "bio": "fictional character from Future Diary",
+    "bg": "linear-gradient(145deg,#4b638b,#26324e)"
+  },
+  {
+    "id": "Q100902189",
+    "sourceId": "Q100902189",
+    "sourceUrl": "https://www.wikidata.org/wiki/Q100902189",
+    "name": "Ushio Gasai",
+    "roman": "",
+    "anime": "未來日記",
+    "rarity": "R",
+    "symbol": "✦",
+    "element": "待分類",
+    "bio": "fictional character from Future Diary",
+    "bg": "linear-gradient(145deg,#4b638b,#26324e)"
+  },
+  {
+    "id": "Q100717787",
+    "sourceId": "Q100717787",
+    "sourceUrl": "https://www.wikidata.org/wiki/Q100717787",
+    "name": "北村祐作",
+    "roman": "Yuusaku Kitamura",
+    "anime": "Toradora!",
+    "rarity": "R",
+    "symbol": "✦",
+    "element": "待分類",
+    "bio": "fictional character from Toradora!",
+    "bg": "linear-gradient(145deg,#4b638b,#26324e)"
+  },
+  {
+    "id": "Q100902240",
+    "sourceId": "Q100902240",
+    "sourceUrl": "https://www.wikidata.org/wiki/Q100902240",
+    "name": "春日野椿",
+    "roman": "Tsubaki Kasugano",
+    "anime": "未來日記",
+    "rarity": "R",
+    "symbol": "✦",
+    "element": "待分類",
+    "bio": "fictional character from Future Diary",
+    "bg": "linear-gradient(145deg,#4b638b,#26324e)"
+  },
+  {
+    "id": "Q100891293",
+    "sourceId": "Q100891293",
+    "sourceUrl": "https://www.wikidata.org/wiki/Q100891293",
+    "name": "猫目静",
+    "roman": "Shizuka Nokonome",
+    "anime": "十字架 + 吸血姬",
+    "rarity": "R",
+    "symbol": "✦",
+    "element": "待分類",
+    "bio": "fictional character from Rosario + Vampire",
+    "bg": "linear-gradient(145deg,#4b638b,#26324e)"
+  },
+  {
+    "id": "Q100902216",
+    "sourceId": "Q100902216",
+    "sourceUrl": "https://www.wikidata.org/wiki/Q100902216",
+    "name": "秋瀨或",
+    "roman": "Aru Akise",
+    "anime": "未來日記",
+    "rarity": "R",
+    "symbol": "✦",
+    "element": "待分類",
+    "bio": "fictional character from Future Diary",
+    "bg": "linear-gradient(145deg,#4b638b,#26324e)"
+  },
   {
     "id": "Q1000043",
     "sourceId": "Q1000043",
@@ -12,8 +115,31 @@ export const CHARACTERS = [
     "element": "待分類",
     "bio": "fictional character from Captain Tsubasa",
     "bg": "linear-gradient(145deg,#4b638b,#26324e)"
+  },
+  {
+    "id": "Q1000611",
+    "sourceId": "Q1000611",
+    "sourceUrl": "https://www.wikidata.org/wiki/Q1000611",
+    "name": "茱蒂·史塔琳",
+    "roman": "Jodie Starling",
+    "anime": "名偵探柯南",
+    "rarity": "R",
+    "symbol": "✦",
+    "element": "待分類",
+    "bio": "《名侦探柯南》角色",
+    "bg": "linear-gradient(145deg,#4b638b,#26324e)"
+  },
+  {
+    "id": "Q100717793",
+    "sourceId": "Q100717793",
+    "sourceUrl": "https://www.wikidata.org/wiki/Q100717793",
+    "name": "高須龍兒",
+    "roman": "Ryuuji Takasu",
+    "anime": "Toradora!",
+    "rarity": "R",
+    "symbol": "✦",
+    "element": "待分類",
+    "bio": "fictional character from Toradora!",
+    "bg": "linear-gradient(145deg,#4b638b,#26324e)"
   }
-];
-export const LAST_SYNC = "2026-12-14T07:23:48Z";
-export const RARITY_ORDER = {UR:5,SSR:4,SR:3,R:2,N:1};
-export const RARITY_RATES = [];
+];\nexport const LAST_SYNC = "2026-12-14T08:28:33Z";\nexport const RARITY_ORDER = {UR:5,SSR:4,SR:3,R:2,N:1};\nexport const RARITY_RATES = [];\n
