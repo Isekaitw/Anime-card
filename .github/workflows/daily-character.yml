@@ -18,6 +18,7 @@ on:
           - sample
           - preflight
           - snapshot
+          - snapshot_one
           - full
         default: sample
 
@@ -58,6 +59,25 @@ jobs:
         if: github.event_name == 'workflow_dispatch' && inputs.mode == 'preflight'
         run: python3 scripts/add_one_character.py --preflight
 
+
+      - name: Restore existing raw snapshot artifact
+        if: github.event_name == 'workflow_dispatch' && inputs.mode == 'snapshot_one'
+        uses: actions/download-artifact@v4
+        with:
+          name: wikidata-raw-snapshot
+          path: scripts
+          repository: Isekaitw/Anime-card
+          run-id: 49084425819
+          github-token: ${{ github.token }}
+
+      - name: Hydrate labels in existing snapshot
+        if: github.event_name == 'workflow_dispatch' && inputs.mode == 'snapshot_one'
+        run: python3 scripts/add_one_character.py --hydrate-raw
+
+      - name: Write exactly one character from existing snapshot
+        if: github.event_name == 'workflow_dispatch' && inputs.mode == 'snapshot_one'
+        run: python3 scripts/add_one_character.py --import-one-raw
+
       - name: Capture complete raw Wikidata snapshot
         if: github.event_name == 'push' && contains(github.event.head_commit.message, '[run-snapshot]') || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && (inputs.mode == 'snapshot' || inputs.mode == 'full'))
         run: python3 scripts/add_one_character.py --download-raw
@@ -80,7 +100,7 @@ jobs:
         run: python3 scripts/add_one_character.py --parse-raw
 
       - name: Commit updated catalogue
-        if: github.event_name == 'push' || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'full')
+        if: github.event_name == 'push' || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && (inputs.mode == 'full' || inputs.mode == 'snapshot_one'))
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
