@@ -72,11 +72,11 @@ jobs:
           github-token: ${{ github.token }}
 
       - name: Hydrate labels in existing snapshot
-        if: github.event_name == 'workflow_dispatch' && inputs.mode == 'snapshot_one'
+        if: (github.event_name == 'workflow_dispatch' && inputs.mode == 'snapshot_one') || (github.event_name == 'push' && contains(github.event.head_commit.message, '[run-snapshot-one]'))
         run: python3 scripts/add_one_character.py --hydrate-raw
 
       - name: Write exactly one character from existing snapshot
-        if: github.event_name == 'workflow_dispatch' && inputs.mode == 'snapshot_one'
+        if: (github.event_name == 'workflow_dispatch' && inputs.mode == 'snapshot_one') || (github.event_name == 'push' && contains(github.event.head_commit.message, '[run-snapshot-one]'))
         run: python3 scripts/add_one_character.py --import-one-raw
 
       - name: Capture complete raw Wikidata snapshot
