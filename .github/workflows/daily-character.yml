@@ -71,6 +71,24 @@ jobs:
           run-id: 49084425819
           github-token: ${{ github.token }}
 
+      - name: Restore existing raw snapshot for 10-record test
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[run-snapshot-ten]')
+        uses: actions/download-artifact@v4
+        with:
+          name: wikidata-raw-snapshot
+          path: scripts
+          repository: Isekaitw/Anime-card
+          run-id: 49084425819
+          github-token: ${{ github.token }}
+
+      - name: Hydrate labels for 10-record test
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[run-snapshot-ten]')
+        run: python3 scripts/add_one_character.py --hydrate-raw
+
+      - name: Import at most 10 unseen characters from saved snapshot
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[run-snapshot-ten]')
+        run: python3 scripts/add_one_character.py --import-raw 10
+
       - name: Hydrate labels in existing snapshot
         if: (github.event_name == 'workflow_dispatch' && inputs.mode == 'snapshot_one') || (github.event_name == 'push' && contains(github.event.head_commit.message, '[run-snapshot-one]'))
         run: python3 scripts/add_one_character.py --hydrate-raw
