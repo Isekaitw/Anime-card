@@ -19,6 +19,7 @@ on:
           - preflight
           - snapshot
           - snapshot_one
+          - cached_import
           - full
         default: sample
 
@@ -60,6 +61,24 @@ jobs:
         if: github.event_name == 'workflow_dispatch' && inputs.mode == 'preflight'
         run: python3 scripts/add_one_character.py --preflight
 
+
+      - name: Restore cached anime and manga candidate snapshot
+        if: (github.event_name == 'workflow_dispatch' && inputs.mode == 'cached_import') || (github.event_name == 'push' && contains(github.event.head_commit.message, '[run-cached-import]'))
+        uses: actions/download-artifact@v4
+        with:
+          name: wikidata-raw-snapshot
+          path: scripts
+          repository: Isekaitw/Anime-card
+          run-id: 49084425819
+          github-token: ${{ github.token }}
+
+      - name: Refresh cached character and work labels
+        if: (github.event_name == 'workflow_dispatch' && inputs.mode == 'cached_import') || (github.event_name == 'push' && contains(github.event.head_commit.message, '[run-cached-import]'))
+        run: python3 scripts/add_one_character.py --hydrate-raw
+
+      - name: Import all eligible unseen characters from cached snapshot
+        if: (github.event_name == 'workflow_dispatch' && inputs.mode == 'cached_import') || (github.event_name == 'push' && contains(github.event.head_commit.message, '[run-cached-import]'))
+        run: python3 scripts/add_one_character.py --parse-raw
 
       - name: Restore existing raw snapshot artifact
         if: (github.event_name == 'workflow_dispatch' && inputs.mode == 'snapshot_one') || (github.event_name == 'push' && contains(github.event.head_commit.message, '[run-snapshot-one]'))
