@@ -495,6 +495,38 @@ def run_import_one_raw():
     temp.replace(DATA_FILE)
     print("Wrote exactly one snapshot record: " + json.dumps({"id": candidate["id"], "name": candidate["name"], "anime": candidate["anime"], "total": len(combined)}, ensure_ascii=False), flush=True)
 
+
+def run_import_n_raw(limit):
+    if not RAW_FILE.exists() or limit <= 0:
+        raise RuntimeError("A saved snapshot and positive import limit are required.")
+    existing, _ = read_database()
+    known = {str(x.get("sourceId") or x.get("id")) for x in existing}
+    selected, count, complete = [], 0, None
+    with RAW_FILE.open(encoding="utf-8") as stream:
+        for line in stream:
+            if not line.strip(): continue
+            item = json.loads(line)
+            if item.get("type") == "record":
+                count += 1
+                if len(selected) < limit:
+                    rec = build_record(item.get("row", {}), item.get("entities", {}))
+                    if rec and rec["sourceId"] not in known:
+                        selected.append(rec)
+                        known.add(rec["sourceId"])
+            elif item.get("type") == "complete": complete = item
+    if not complete or complete.get("rows") != count:
+        raise RuntimeError("Snapshot incomplete; database unchanged.")
+    if not selected:
+        raise RuntimeError("No complete unseen records found; database unchanged.")
+    combined = sorted(existing + selected, key=lambda x: (x.get("name", "").casefold(), str(x.get("sourceId") or x.get("id"))))
+    stamp = datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    output = "// Wikidata character catalogue.\\nexport const CHARACTERS = " + json.dumps(combined, ensure_ascii=False, indent=2) + ";\\n" + f'export const LAST_SYNC = "{stamp}";\\n' + "export const RARITY_ORDER = {UR:5,SSR:4,SR:3,R:2,N:1};\\nexport const RARITY_RATES = [];\\n"
+    temp = DATA_FILE.with_suffix(".js.tmp")
+    temp.write_text(output, encoding="utf-8")
+    temp.replace(DATA_FILE)
+    print("Snapshot batch import complete: " + json.dumps({"added": len(selected), "total": len(combined), "records": [{"id": x["id"], "name": x["name"], "anime": x["anime"]} for x in selected]}, ensure_ascii=False), flush=True)
+
+
 def run_parse_raw():
     """Parse only a fully completed raw snapshot; write the catalogue after validation."""
     if not RAW_FILE.exists():
@@ -603,10 +635,10 @@ def run_self_test():
     )
 
 
-def main(sample_limit=None, self_test=False, preflight=False, import_one=False, download_raw=False, hydrate_raw=False, parse_raw=False, import_one_raw=False):
+def main(sample_limit=None, self_test=False, preflight=False, import_one=False, download_raw=False, hydrate_raw=False, parse_raw=False, import_one_raw=False, import_raw_limit=None):
     # These modes must run before read_database(): raw capture is read-only,
     # while offline parsing is the only mode allowed to write the catalogue.
-    if sum((download_raw, hydrate_raw, parse_raw, import_one_raw)) > 1:
+    if sum((download_raw, hydrate_raw, parse_raw, import_one_raw, import_raw_limit is not None)) > 1:
         raise RuntimeError("Raw download, hydration, and parsing are separate modes.")
     if download_raw:
         run_download_raw()
@@ -619,6 +651,9 @@ def main(sample_limit=None, self_test=False, preflight=False, import_one=False, 
         return
     if import_one_raw:
         run_import_one_raw()
+        return
+    if import_raw_limit is not None:
+        run_import_n_raw(import_raw_limit)
         return
     if self_test:
         run_self_test()
@@ -812,6 +847,7 @@ if __name__ == "__main__":
         help="parse a completed local raw snapshot and update the catalogue",
     )
     parser.add_argument("--import-one-raw", action="store_true")
+    parser.add_argument("--import-raw", type=int, metavar="N", help="append at most N complete unseen records from the saved snapshot")
     parser.add_argument(
         "--preflight",
         action="store_true",
@@ -827,11 +863,11 @@ if __name__ == "__main__":
     try:
         if args.sample is not None and args.sample <= 0:
             parser.error("--sample must be a positive integer")
-        if args.self_test and (args.sample is not None or args.preflight or args.import_one or args.download_raw or args.hydrate_raw or args.parse_raw or args.import_one_raw):
+        if args.self_test and (args.sample is not None or args.preflight or args.import_one or args.download_raw or args.hydrate_raw or args.parse_raw or args.import_one_raw or args.import_raw is not None):
             parser.error("--self-test cannot be combined with --sample or --preflight")
         if args.sample is not None and (args.preflight or args.import_one or args.download_raw or args.hydrate_raw or args.parse_raw):
             parser.error("--sample cannot be combined with --preflight")
-        sys.exit(main(sample_limit=args.sample, self_test=args.self_test, preflight=args.preflight, import_one=args.import_one, download_raw=args.download_raw, hydrate_raw=args.hydrate_raw, parse_raw=args.parse_raw, import_one_raw=args.import_one_raw))
+        sys.exit(main(sample_limit=args.sample, self_test=args.self_test, preflight=args.preflight, import_one=args.import_one, download_raw=args.download_raw, hydrate_raw=args.hydrate_raw, parse_raw=args.parse_raw, import_one_raw=args.import_one_raw, import_raw_limit=args.import_raw))
     except Exception as error:
         print(f"Wikidata catalogue sync failed: {error}", file=sys.stderr)
         sys.exit(1)
