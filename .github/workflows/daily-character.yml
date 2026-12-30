@@ -61,7 +61,6 @@ jobs:
         if: (github.event_name == 'workflow_dispatch' && inputs.mode == 'preflight') || (github.event_name == 'push' && contains(github.event.head_commit.message, '[run-preflight]'))
         run: python3 scripts/add_one_character.py --preflight
 
-
       - name: Restore cached anime and manga candidate snapshot
         if: (github.event_name == 'workflow_dispatch' && inputs.mode == 'cached_import') || (github.event_name == 'push' && contains(github.event.head_commit.message, '[run-cached-import]'))
         uses: actions/download-artifact@v4
@@ -156,7 +155,7 @@ jobs:
         run: python3 scripts/add_one_character.py --parse-raw
 
       - name: Commit updated catalogue
-        if: (github.event_name == 'push' && !contains(github.event.head_commit.message, '[run-preflight]')) || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && (inputs.mode == 'full' || inputs.mode == 'snapshot_one'))
+        if: (github.event_name == 'push' && !contains(github.event.head_commit.message, '[run-preflight]') && !contains(github.event.head_commit.message, '[run-snapshot]')) || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && (inputs.mode == 'full' || inputs.mode == 'snapshot_one'))
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -174,16 +173,16 @@ jobs:
           fi
 
       - name: Configure GitHub Pages
-        if: (github.event_name == 'push' && !contains(github.event.head_commit.message, '[run-preflight]')) || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'full')
+        if: (github.event_name == 'push' && !contains(github.event.head_commit.message, '[run-preflight]') && !contains(github.event.head_commit.message, '[run-snapshot]')) || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'full')
         uses: actions/configure-pages@v5
 
       - name: Upload site
-        if: (github.event_name == 'push' && !contains(github.event.head_commit.message, '[run-preflight]')) || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'full')
+        if: (github.event_name == 'push' && !contains(github.event.head_commit.message, '[run-preflight]') && !contains(github.event.head_commit.message, '[run-snapshot]')) || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'full')
         uses: actions/upload-pages-artifact@v3
         with:
           path: .
 
       - name: Deploy site
-        if: (github.event_name == 'push' && !contains(github.event.head_commit.message, '[run-preflight]')) || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'full')
+        if: (github.event_name == 'push' && !contains(github.event.head_commit.message, '[run-preflight]') && !contains(github.event.head_commit.message, '[run-snapshot]')) || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'full')
         id: deployment
         uses: actions/deploy-pages@v4
