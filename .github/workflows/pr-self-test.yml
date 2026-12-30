@@ -1,4 +1,5 @@
 name: PR importer self-test
+# Validate the proposed importer code without touching production data.
 
 on:
   pull_request:
