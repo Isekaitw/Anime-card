@@ -838,9 +838,9 @@ def run_self_test():
                 "character": {"value": "http://www.wikidata.org/entity/" + qid},
                 "works": {"value": "http://www.wikidata.org/entity/Q900"},
             }])
-        with mock.patch(__name__ + ".PAGE_SIZE", 1), \\
-             mock.patch(__name__ + ".RAW_FILE", raw_path), \\
-             mock.patch(__name__ + ".commit_checkpoint") as mocked_commit, \\
+        with mock.patch(__name__ + ".PAGE_SIZE", 1), \
+             mock.patch(__name__ + ".RAW_FILE", raw_path), \
+             mock.patch(__name__ + ".commit_checkpoint") as mocked_commit, \
              mock.patch.object(time, "sleep"):
             with mock.patch(__name__ + ".fetch_page", side_effect=fake_pages + [RuntimeError("simulated interruption")]):
                 try:
