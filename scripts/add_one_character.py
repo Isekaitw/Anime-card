@@ -12,6 +12,7 @@ import re
 import sys
 import time
 import subprocess
+import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -764,7 +765,7 @@ def serialize_pending_queue(pending):
 
 
 def run_self_test():
-    """Exercise record selection and retry-queue serialization without network or file writes."""
+    """Exercise importer logic and checkpoint serialization without network or repository writes."""
     character_qid = "Q123"
     first_work_qid = "Q456"
     second_work_qid = "Q789"
@@ -807,6 +808,22 @@ def run_self_test():
     assert not is_retryable_api_error({
         "error": {"code": "unknown-action", "info": "not transient"}
     })
+
+    # Checkpoint batches and manifests must be readable and internally consistent.
+    with tempfile.TemporaryDirectory() as temp_dir:
+        checkpoint_root = Path(temp_dir)
+        run_dir = checkpoint_root / "snapshot-checkpoints" / "self-test"
+        with mock.patch(__name__ + ".commit_checkpoint") as mocked_commit:
+            manifest = save_checkpoint_batch(
+                checkpoint_root, run_dir, 1, [row], 1, 1,
+                "http://www.wikidata.org/entity/Q123", "self-test",
+            )
+        assert manifest["batch_count"] == 1 and manifest["rows"] == 1
+        saved = json.loads((run_dir / "batch-0001.jsonl").read_text(encoding="utf-8"))
+        assert saved["row"] == row and saved["entities"] == {}
+        loaded_manifest = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
+        assert loaded_manifest["cursor"].endswith("Q123")
+        mocked_commit.assert_called_once()
 
     # Exercise the complete request loop: HTTP 200 maxlag, then a valid reply.
     class FakeResponse:
@@ -1046,6 +1063,8 @@ if __name__ == "__main__":
         "--download-raw", action="store_true",
         help="capture all matching Wikidata rows and labels into a raw JSONL snapshot",
     )
+    parser.add_argument("--checkpoint-dir", help="checked-out directory for durable resumable snapshot batches")
+    parser.add_argument("--checkpoint-id", help="unique workflow run ID used to isolate checkpoint batches")
     parser.add_argument(
         "--hydrate-raw", action="store_true",
         help="restore entity labels in an existing raw snapshot without re-running SPARQL",
