@@ -103,33 +103,32 @@ class DDGParser(HTMLParser):
         self.results = []
         self.current = None
         self.capture = None
+        self.capture_tag = None
         self.depth = 0
 
     def handle_starttag(self, tag, attrs):
         attrs = dict(attrs)
         classes = attrs.get("class", "").split()
-        if tag == "div" and "result" in classes and "result__body" not in classes:
-            self.current = {"title": "", "snippet": "", "url": ""}
-        elif self.current is not None and tag == "a" and "result__a" in classes:
-            self.current["url"] = attrs.get("href", "")
+        if tag == "a" and "result__a" in classes:
+            self.current = {"title": "", "snippet": "", "url": attrs.get("href", "")}
+            self.results.append(self.current)
             self.capture = "title"
+            self.capture_tag = tag
             self.depth = 0
-        elif self.current is not None and tag in ("a", "div") and "result__snippet" in classes:
+        elif self.current is not None and "result__snippet" in classes:
             self.capture = "snippet"
+            self.capture_tag = tag
             self.depth = 0
         elif self.capture:
             self.depth += 1
 
     def handle_endtag(self, tag):
         if self.capture:
-            if tag in ("a", "div") and self.depth <= 0:
+            if tag == self.capture_tag and self.depth == 0:
                 self.capture = None
+                self.capture_tag = None
             else:
-                self.depth -= 1
-        if tag == "div" and self.current is not None:
-            if self.current.get("title") or self.current.get("snippet"):
-                self.results.append(self.current)
-            self.current = None
+                self.depth = max(0, self.depth - 1)
 
     def handle_data(self, data):
         if self.current is not None and self.capture:
