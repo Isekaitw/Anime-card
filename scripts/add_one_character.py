@@ -654,7 +654,8 @@ def run_self_test():
     assert is_retryable_api_error({
         "error": {"code": "maxlag", "lag": 9.0, "info": "service is lagged"}
     })
-    assert retry_delay({"code": "maxlag", "lag": 9.0}, 0) == 14
+    assert retry_delay({"code": "maxlag", "lag": 9.0}, 0) == 15
+    assert retry_delay({"code": "maxlag", "lag": 9.0}, 1) == 30
     assert not is_retryable_api_error({
         "error": {"code": "unknown-action", "info": "not transient"}
     })
@@ -684,7 +685,7 @@ def run_self_test():
         response = request_json("https://example.invalid/api", description="self-test")
         assert response == {"query": {"ok": True}}
         assert mocked_urlopen.call_count == 2
-        mocked_sleep.assert_called_once_with(14)
+        mocked_sleep.assert_called_once_with(15)
 
     print(
         "Self-test passed: multilingual labels, fallback across works, "
