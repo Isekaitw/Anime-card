@@ -178,12 +178,12 @@ jobs:
         uses: actions/configure-pages@v5
 
       - name: Upload site
-        if: github.event_name == 'push' || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'full')
+        if: (github.event_name == 'push' && !contains(github.event.head_commit.message, '[run-preflight]')) || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'full')
         uses: actions/upload-pages-artifact@v3
         with:
           path: .
 
       - name: Deploy site
-        if: github.event_name == 'push' || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'full')
+        if: (github.event_name == 'push' && !contains(github.event.head_commit.message, '[run-preflight]')) || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'full')
         id: deployment
         uses: actions/deploy-pages@v4
