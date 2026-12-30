@@ -11,6 +11,8 @@ import json
 import re
 import sys
 import time
+import subprocess
+import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -26,7 +28,7 @@ SPARQL_ENDPOINT = "https://query.wikidata.org/sparql"
 API_ENDPOINT = "https://www.wikidata.org/w/api.php"
 PAGE_SIZE = 100
 API_BATCH_SIZE = 50
-MAX_RETRIES = 6
+MAX_RETRIES = 10
 PAGE_DELAY_SECONDS = 3
 API_BATCH_DELAY_SECONDS = 1
 LANGUAGES = ("zh-tw", "zh-hant", "zh-hk", "zh-mo", "zh", "zh-cn", "en", "en-gb", "ja")
@@ -382,47 +384,194 @@ def run_import_one():
     )
 
 
-def run_download_raw():
-    """Capture the complete matching Wikidata result set before parsing any records."""
-    # Write to a temporary file and publish it only after the completion
-    # marker is flushed. A failed capture must not destroy the last good snapshot.
-    temp_raw = RAW_FILE.with_suffix(".jsonl.tmp")
-    if temp_raw.exists():
-        temp_raw.unlink()
-    cursor = ""
-    pages = 0
-    total_rows = 0
-    with temp_raw.open("w", encoding="utf-8") as raw:
-        raw.write(json.dumps({"type": "metadata", "format": 1,
-                              "captured_at": datetime.now(timezone.utc).isoformat()},
-                             ensure_ascii=False) + "\n")
+def checkpoint_manifest_path(run_dir):
+    return run_dir / "manifest.json"
+
+
+def commit_checkpoint(checkpoint_dir, run_dir, message):
+    """Persist a checkpoint batch on the dedicated checkpoint branch."""
+    relative = str(run_dir.relative_to(checkpoint_dir))
+    subprocess.run(
+        ["git", "-C", str(checkpoint_dir), "add", relative],
+        check=True,
+    )
+    status = subprocess.run(
+        ["git", "-C", str(checkpoint_dir), "diff", "--cached", "--quiet"]
+    )
+    if status.returncode == 0:
+        return
+    if status.returncode != 1:
+        raise RuntimeError("Could not inspect staged checkpoint changes.")
+    subprocess.run(
+        ["git", "-C", str(checkpoint_dir), "commit", "-m", message],
+        check=True,
+    )
+    subprocess.run(
+        ["git", "-C", str(checkpoint_dir), "push", "origin", "HEAD:wikidata-snapshot-checkpoint"],
+        check=True,
+    )
+
+
+def save_checkpoint_batch(checkpoint_dir, run_dir, batch_number, rows,
+                          pages, total_rows, cursor, run_id, complete=False):
+    """Write one immutable row batch and atomically advance its manifest."""
+    run_dir.mkdir(parents=True, exist_ok=True)
+    if rows:
+        batch_path = run_dir / f"batch-{batch_number:04d}.jsonl"
+        temp_batch = batch_path.with_suffix(".jsonl.tmp")
+        with temp_batch.open("w", encoding="utf-8") as output:
+            for row in rows:
+                output.write(json.dumps(
+                    {"type": "record", "row": row, "entities": {}},
+                    ensure_ascii=False,
+                ) + "\n")
+            output.flush()
+        temp_batch.replace(batch_path)
+
+    manifest = {
+        "format": 1,
+        "run_id": str(run_id),
+        "pages": pages,
+        "rows": total_rows,
+        "cursor": cursor,
+        "batch_count": batch_number,
+        "complete": complete,
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+    }
+    manifest_path = checkpoint_manifest_path(run_dir)
+    temp_manifest = manifest_path.with_suffix(".json.tmp")
+    temp_manifest.write_text(
+        json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    temp_manifest.replace(manifest_path)
+    commit_checkpoint(
+        checkpoint_dir,
+        run_dir,
+        f"Wikidata snapshot checkpoint {run_id}: {pages} pages",
+    )
+    return manifest
+
+
+def run_download_raw(checkpoint_dir=None, checkpoint_id=None):
+    """Capture SPARQL rows in durable batches that can resume after interruption."""
+    if checkpoint_dir is None or not checkpoint_id:
+        raise RuntimeError(
+            "Resumable raw capture requires --checkpoint-dir and --checkpoint-id."
+        )
+    checkpoint_dir = Path(checkpoint_dir).resolve()
+    run_dir = checkpoint_dir / "snapshot-checkpoints" / str(checkpoint_id)
+    manifest_path = checkpoint_manifest_path(run_dir)
+    batch_rows = []
+    if manifest_path.exists():
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        if manifest.get("format") != 1 or str(manifest.get("run_id")) != str(checkpoint_id):
+            raise RuntimeError("Checkpoint manifest format or run ID is invalid.")
+        pages = int(manifest.get("pages", 0))
+        total_rows = int(manifest.get("rows", 0))
+        cursor = str(manifest.get("cursor", ""))
+        batch_number = int(manifest.get("batch_count", 0))
+        if pages < 0 or total_rows < 0 or batch_number < 0:
+            raise RuntimeError("Checkpoint manifest contains invalid counters.")
+        verified_rows = 0
+        for number in range(1, batch_number + 1):
+            batch_path = run_dir / f"batch-{number:04d}.jsonl"
+            if not batch_path.exists():
+                raise RuntimeError(f"Checkpoint batch is missing: {batch_path.name}")
+            with batch_path.open(encoding="utf-8") as source:
+                for line in source:
+                    item = json.loads(line)
+                    if item.get("type") != "record" or not isinstance(item.get("row"), dict):
+                        raise RuntimeError(f"Checkpoint batch is corrupt: {batch_path.name}")
+                    verified_rows += 1
+        if verified_rows != total_rows:
+            raise RuntimeError(
+                f"Checkpoint row count mismatch: manifest={total_rows}, files={verified_rows}."
+            )
+        print(
+            f"Resuming snapshot {checkpoint_id}: pages={pages}, rows={total_rows}, "
+            f"batches={batch_number}, cursor={cursor}",
+            flush=True,
+        )
+    else:
+        pages = total_rows = batch_number = 0
+        cursor = ""
+        run_dir.mkdir(parents=True, exist_ok=True)
+        print(f"Starting new resumable snapshot {checkpoint_id}.", flush=True)
+
+    if manifest_path.exists() and manifest.get("complete"):
+        print("Checkpoint already marks this snapshot complete; rebuilding raw file.", flush=True)
+    else:
         while True:
             rows = fetch_page(cursor, "")
             if not rows:
                 break
-            # Keep raw discovery independent from the Entity API. This
-            # makes the complete SPARQL snapshot durable before label
-            # hydration begins, so a transient API outage cannot discard
-            # thousands of already captured rows.
-            for row in rows:
-                raw.write(json.dumps({"type": "record", "row": row, "entities": {}},
-                                     ensure_ascii=False) + "\n")
-            raw.flush()
-            pages += 1
-            total_rows += len(rows)
-            print(f"Raw capture page {pages}: {len(rows)} rows; total={total_rows}", flush=True)
             next_cursor = rows[-1]["character"]["value"]
             if next_cursor <= cursor:
                 raise RuntimeError("Wikidata pagination cursor did not advance.")
+            batch_rows.extend(rows)
+            pages += 1
+            total_rows += len(rows)
             cursor = next_cursor
+            print(
+                f"Raw capture page {pages}: {len(rows)} rows; total={total_rows}",
+                flush=True,
+            )
+            # Commit each page before requesting the next SPARQL page.
+            batch_number += 1
+            save_checkpoint_batch(
+                checkpoint_dir, run_dir, batch_number, batch_rows,
+                pages, total_rows, cursor, checkpoint_id,
+            )
+            print(
+                f"Checkpoint saved immediately: page={pages}, batch={batch_number}, "
+                f"rows={total_rows}.",
+                flush=True,
+            )
+            batch_rows = []
             if len(rows) < PAGE_SIZE:
                 break
             time.sleep(PAGE_DELAY_SECONDS)
-        raw.write(json.dumps({"type": "complete", "pages": pages,
-                              "rows": total_rows}, ensure_ascii=False) + "\n")
+
+        if batch_rows:
+            batch_number += 1
+            save_checkpoint_batch(
+                checkpoint_dir, run_dir, batch_number, batch_rows,
+                pages, total_rows, cursor, checkpoint_id,
+            )
+            print(
+                f"Final partial checkpoint saved: batch={batch_number}, "
+                f"pages={pages}, rows={total_rows}.",
+                flush=True,
+            )
+
+        save_checkpoint_batch(
+            checkpoint_dir, run_dir, batch_number, [],
+            pages, total_rows, cursor, checkpoint_id, complete=True,
+        )
+
+    temp_raw = RAW_FILE.with_suffix(".jsonl.tmp")
+    with temp_raw.open("w", encoding="utf-8") as raw:
+        raw.write(json.dumps({
+            "type": "metadata", "format": 2, "checkpoint_id": str(checkpoint_id),
+            "captured_at": datetime.now(timezone.utc).isoformat(),
+        }, ensure_ascii=False) + "\n")
+        for number in range(1, batch_number + 1):
+            batch_path = run_dir / f"batch-{number:04d}.jsonl"
+            with batch_path.open(encoding="utf-8") as source:
+                for line in source:
+                    raw.write(line)
+        raw.write(json.dumps(
+            {"type": "complete", "pages": pages, "rows": total_rows},
+            ensure_ascii=False,
+        ) + "\n")
+        raw.flush()
     temp_raw.replace(RAW_FILE)
-    print(f"Raw capture complete: {pages} pages, {total_rows} rows saved to {RAW_FILE}.",
-          flush=True)
+    print(
+        f"Raw capture complete: {pages} pages, {total_rows} rows rebuilt from "
+        f"{batch_number} durable checkpoint batch(es).",
+        flush=True,
+    )
 
 
 def run_hydrate_raw():
@@ -542,7 +691,7 @@ def run_import_n_raw(limit):
         raise RuntimeError("No complete unseen records found; database unchanged.")
     combined = sorted(existing + selected, key=lambda x: (x.get("name", "").casefold(), str(x.get("sourceId") or x.get("id"))))
     stamp = datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
-    output = "// Wikidata character catalogue.\\nexport const CHARACTERS = " + json.dumps(combined, ensure_ascii=False, indent=2) + ";\\n" + f'export const LAST_SYNC = "{stamp}";\\n' + "export const RARITY_ORDER = {UR:5,SSR:4,SR:3,R:2,N:1};\\nexport const RARITY_RATES = [];\\n"
+    output = "// Wikidata character catalogue.\nexport const CHARACTERS = " + json.dumps(combined, ensure_ascii=False, indent=2) + ";\n" + f'export const LAST_SYNC = "{stamp}";\n' + "export const RARITY_ORDER = {UR:5,SSR:4,SR:3,R:2,N:1};\nexport const RARITY_RATES = [];\n"
     temp = DATA_FILE.with_suffix(".js.tmp")
     temp.write_text(output, encoding="utf-8")
     temp.replace(DATA_FILE)
@@ -616,7 +765,7 @@ def serialize_pending_queue(pending):
 
 
 def run_self_test():
-    """Exercise record selection and retry-queue serialization without network or file writes."""
+    """Exercise importer logic and checkpoint serialization without network or repository writes."""
     character_qid = "Q123"
     first_work_qid = "Q456"
     second_work_qid = "Q789"
@@ -660,6 +809,56 @@ def run_self_test():
         "error": {"code": "unknown-action", "info": "not transient"}
     })
 
+    # Checkpoint batches and manifests must be readable and internally consistent.
+    with tempfile.TemporaryDirectory() as temp_dir:
+        checkpoint_root = Path(temp_dir)
+        run_dir = checkpoint_root / "snapshot-checkpoints" / "self-test"
+        with mock.patch(__name__ + ".commit_checkpoint") as mocked_commit:
+            manifest = save_checkpoint_batch(
+                checkpoint_root, run_dir, 1, [row], 1, 1,
+                "http://www.wikidata.org/entity/Q123", "self-test",
+            )
+        assert manifest["batch_count"] == 1 and manifest["rows"] == 1
+        saved = json.loads((run_dir / "batch-0001.jsonl").read_text(encoding="utf-8"))
+        assert saved["row"] == row and saved["entities"] == {}
+        loaded_manifest = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
+        assert loaded_manifest["cursor"].endswith("Q123")
+        mocked_commit.assert_called_once()
+
+    # Simulate an interruption after ten individually committed pages, then
+    # resume from the last saved cursor without requesting earlier pages again.
+    with tempfile.TemporaryDirectory() as temp_dir:
+        root = Path(temp_dir)
+        checkpoint_root = root / "checkpoint"
+        raw_path = root / "resumed_snapshot.jsonl"
+        fake_pages = []
+        for number in range(1, 11):
+            qid = f"Q{number:03d}"
+            fake_pages.append([{
+                "character": {"value": "http://www.wikidata.org/entity/" + qid},
+                "works": {"value": "http://www.wikidata.org/entity/Q900"},
+            }])
+        with mock.patch(__name__ + ".PAGE_SIZE", 1), \
+             mock.patch(__name__ + ".RAW_FILE", raw_path), \
+             mock.patch(__name__ + ".commit_checkpoint") as mocked_commit, \
+             mock.patch.object(time, "sleep"):
+            with mock.patch(__name__ + ".fetch_page", side_effect=fake_pages + [RuntimeError("simulated interruption")]):
+                try:
+                    run_download_raw(checkpoint_root, "resume-self-test")
+                    raise AssertionError("Simulated interruption did not occur.")
+                except RuntimeError as error:
+                    assert "simulated interruption" in str(error)
+            with mock.patch(__name__ + ".fetch_page", return_value=[]) as resumed_fetch:
+                run_download_raw(checkpoint_root, "resume-self-test")
+                assert resumed_fetch.call_count == 1
+                assert resumed_fetch.call_args.args[0].endswith("Q010")
+            saved_lines = [json.loads(line) for line in raw_path.read_text(encoding="utf-8").splitlines()]
+            assert saved_lines[-1] == {"type": "complete", "pages": 10, "rows": 10}
+            assert sum(item.get("type") == "record" for item in saved_lines) == 10
+            assert mocked_commit.call_count == 11  # ten pages plus completion manifest
+            saved_batches = sorted((checkpoint_root / "snapshot-checkpoints" / "resume-self-test").glob("batch-*.jsonl"))
+            assert len(saved_batches) == 10
+
     # Exercise the complete request loop: HTTP 200 maxlag, then a valid reply.
     class FakeResponse:
         def __init__(self, payload):
@@ -695,13 +894,13 @@ def run_self_test():
     )
 
 
-def main(sample_limit=None, self_test=False, preflight=False, import_one=False, download_raw=False, hydrate_raw=False, parse_raw=False, import_one_raw=False, import_raw_limit=None):
+def main(sample_limit=None, self_test=False, preflight=False, import_one=False, download_raw=False, hydrate_raw=False, parse_raw=False, import_one_raw=False, import_raw_limit=None, checkpoint_dir=None, checkpoint_id=None):
     # These modes must run before read_database(): raw capture is read-only,
     # while offline parsing is the only mode allowed to write the catalogue.
     if sum((download_raw, hydrate_raw, parse_raw, import_one_raw, import_raw_limit is not None)) > 1:
         raise RuntimeError("Raw download, hydration, and parsing are separate modes.")
     if download_raw:
-        run_download_raw()
+        run_download_raw(checkpoint_dir, checkpoint_id)
         return
     if hydrate_raw:
         run_hydrate_raw()
@@ -898,6 +1097,8 @@ if __name__ == "__main__":
         "--download-raw", action="store_true",
         help="capture all matching Wikidata rows and labels into a raw JSONL snapshot",
     )
+    parser.add_argument("--checkpoint-dir", help="checked-out directory for durable resumable snapshot batches")
+    parser.add_argument("--checkpoint-id", help="stable snapshot key shared across workflow retries")
     parser.add_argument(
         "--hydrate-raw", action="store_true",
         help="restore entity labels in an existing raw snapshot without re-running SPARQL",
@@ -927,7 +1128,7 @@ if __name__ == "__main__":
             parser.error("--self-test cannot be combined with --sample or --preflight")
         if args.sample is not None and (args.preflight or args.import_one or args.download_raw or args.hydrate_raw or args.parse_raw):
             parser.error("--sample cannot be combined with --preflight")
-        sys.exit(main(sample_limit=args.sample, self_test=args.self_test, preflight=args.preflight, import_one=args.import_one, download_raw=args.download_raw, hydrate_raw=args.hydrate_raw, parse_raw=args.parse_raw, import_one_raw=args.import_one_raw, import_raw_limit=args.import_raw))
+        sys.exit(main(sample_limit=args.sample, self_test=args.self_test, preflight=args.preflight, import_one=args.import_one, download_raw=args.download_raw, hydrate_raw=args.hydrate_raw, parse_raw=args.parse_raw, import_one_raw=args.import_one_raw, import_raw_limit=args.import_raw, checkpoint_dir=args.checkpoint_dir, checkpoint_id=args.checkpoint_id))
     except Exception as error:
         print(f"Wikidata catalogue sync failed: {error}", file=sys.stderr)
         sys.exit(1)
