@@ -931,3 +931,4 @@ if __name__ == "__main__":
     except Exception as error:
         print(f"Wikidata catalogue sync failed: {error}", file=sys.stderr)
         sys.exit(1)
+# Snapshot capture is triggered by the dedicated [run-snapshot] commit marker.
