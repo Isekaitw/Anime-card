@@ -1,10 +1,10 @@
 {
   "format": 1,
   "run_id": "anime-catalogue-full",
-  "pages": 23,
-  "rows": 2300,
-  "cursor": "http://www.wikidata.org/entity/Q11489466",
-  "batch_count": 23,
+  "pages": 24,
+  "rows": 2400,
+  "cursor": "http://www.wikidata.org/entity/Q115669918",
+  "batch_count": 24,
   "complete": false,
-  "updated_at": "2026-12-30T10:55:43.044570+00:00"
+  "updated_at": "2026-12-30T10:56:09.370015+00:00"
 }
