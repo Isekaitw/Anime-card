@@ -407,7 +407,7 @@ def commit_checkpoint(checkpoint_dir, run_dir, message):
         check=True,
     )
     subprocess.run(
-        ["git", "-C", str(checkpoint_dir), "push", "origin", "HEAD"],
+        ["git", "-C", str(checkpoint_dir), "push", "origin", "HEAD:wikidata-snapshot-checkpoint"],
         check=True,
     )
 
@@ -517,18 +517,18 @@ def run_download_raw(checkpoint_dir=None, checkpoint_id=None):
                 f"Raw capture page {pages}: {len(rows)} rows; total={total_rows}",
                 flush=True,
             )
-            if len(batch_rows) >= PAGE_SIZE * 10 or len(rows) < PAGE_SIZE:
-                batch_number += 1
-                save_checkpoint_batch(
-                    checkpoint_dir, run_dir, batch_number, batch_rows,
-                    pages, total_rows, cursor, checkpoint_id,
-                )
-                print(
-                    f"Checkpoint saved: batch={batch_number}, pages={pages}, "
-                    f"rows={total_rows}.",
-                    flush=True,
-                )
-                batch_rows = []
+            # Commit each page before requesting the next SPARQL page.
+            batch_number += 1
+            save_checkpoint_batch(
+                checkpoint_dir, run_dir, batch_number, batch_rows,
+                pages, total_rows, cursor, checkpoint_id,
+            )
+            print(
+                f"Checkpoint saved immediately: page={pages}, batch={batch_number}, "
+                f"rows={total_rows}.",
+                flush=True,
+            )
+            batch_rows = []
             if len(rows) < PAGE_SIZE:
                 break
             time.sleep(PAGE_DELAY_SECONDS)
@@ -1096,7 +1096,7 @@ if __name__ == "__main__":
         help="capture all matching Wikidata rows and labels into a raw JSONL snapshot",
     )
     parser.add_argument("--checkpoint-dir", help="checked-out directory for durable resumable snapshot batches")
-    parser.add_argument("--checkpoint-id", help="unique workflow run ID used to isolate checkpoint batches")
+    parser.add_argument("--checkpoint-id", help="stable snapshot key shared across workflow retries")
     parser.add_argument(
         "--hydrate-raw", action="store_true",
         help="restore entity labels in an existing raw snapshot without re-running SPARQL",
