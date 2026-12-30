@@ -1,0 +1,24 @@
+name: PR importer self-test
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "scripts/add_one_character.py"
+      - ".github/workflows/pr-self-test.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  importer-self-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout pull request
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - name: Run offline importer self-tests
+        run: python scripts/add_one_character.py --self-test
