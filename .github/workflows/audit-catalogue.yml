@@ -28,9 +28,9 @@ jobs:
 
       - name: Rebuild raw snapshot from completed checkpoints
         run: |
-          python3 scripts/add_one_character.py \\
-            --download-raw \\
-            --checkpoint-dir snapshot-checkpoint \\
+          python3 scripts/add_one_character.py \
+            --download-raw \
+            --checkpoint-dir snapshot-checkpoint \
             --checkpoint-id "anime-catalogue-full"
 
       - name: Restore labels from Wikidata without re-querying SPARQL
@@ -41,10 +41,10 @@ jobs:
 
       - name: Cross-check fixed random sample of 1000 records
         run: |
-          python3 scripts/audit_catalogue.py \\
-            --input scripts/wikidata_raw_snapshot.jsonl \\
-            --sample-size 1000 \\
-            --seed 20261230 \\
+          python3 scripts/audit_catalogue.py \
+            --input scripts/wikidata_raw_snapshot.jsonl \
+            --sample-size 1000 \
+            --seed 20261230 \
             --output audit-output
 
       - name: Preserve audit report and resumable progress
