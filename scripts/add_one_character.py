@@ -52,10 +52,31 @@ LIMIT __LIMIT__
 """
 
 
+def is_retryable_api_error(payload):
+    """Wikidata can report transient failures in HTTP 200 JSON responses."""
+    if not isinstance(payload, dict):
+        return False
+    error = payload.get("error")
+    if not isinstance(error, dict):
+        return False
+    return str(error.get("code", "")).lower() in {
+        "maxlag", "readonly", "ratelimited", "throttled",
+    }
+
+
 def retry_delay(error, attempt):
     retry_after = None
     if isinstance(error, urllib.error.HTTPError):
         retry_after = error.headers.get("Retry-After")
+    elif isinstance(error, dict):
+        # maxlag responses include the service lag in seconds. Wait a little
+        # longer than the reported lag, while retaining a bounded backoff.
+        try:
+            lag = float(error.get("lag", 0))
+            if lag > 0:
+                return min(180, max(5, int(lag) + 5))
+        except (TypeError, ValueError, OverflowError):
+            pass
     if retry_after:
         try:
             return max(1, int(retry_after))
@@ -82,7 +103,11 @@ def request_json(url, data=None, description="Wikidata request"):
         )
         try:
             with urllib.request.urlopen(request, timeout=180) as response:
-                return json.loads(response.read().decode("utf-8"))
+                payload = json.loads(response.read().decode("utf-8"))
+            if is_retryable_api_error(payload):
+                last_error = payload["error"]
+            else:
+                return payload
         except urllib.error.HTTPError as error:
             last_error = error
             if error.code not in (429, 500, 502, 503, 504):
@@ -90,7 +115,7 @@ def request_json(url, data=None, description="Wikidata request"):
         except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError) as error:
             # RemoteDisconnected / connection resets may escape urllib as
             # http.client errors rather than URLError. Treat them as transient
-            # so the same SPARQL page is retried with the current cursor.
+            # so the same request is retried without advancing pagination.
             last_error = error
 
         if attempt + 1 < MAX_RETRIES:
@@ -628,9 +653,19 @@ def run_self_test():
     assert json.loads(serialize_pending_queue(incomplete)) == incomplete
     assert build_record(row, {character_qid: entities[character_qid]}) is None
 
+    # Wikidata's maxlag is commonly returned as HTTP 200 with an error object.
+    assert is_retryable_api_error({
+        "error": {"code": "maxlag", "lag": 9.0, "info": "service is lagged"}
+    })
+    assert retry_delay({"code": "maxlag", "lag": 9.0}, 0) == 14
+    assert not is_retryable_api_error({
+        "error": {"code": "unknown-action", "info": "not transient"}
+    })
+
     print(
         "Self-test passed: multilingual labels, fallback across works, "
-        "legacy SPARQL shape, incomplete-record handling, and retry-queue JSON.",
+        "legacy SPARQL shape, incomplete-record handling, retry-queue JSON, "
+        "and HTTP-200 maxlag retry handling.",
         flush=True,
     )
 
