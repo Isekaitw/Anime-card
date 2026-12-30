@@ -50,6 +50,16 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           repository: ${{ github.repository }}
 
+      - name: Restore preserved progress from the cancelled audit on push
+        if: github.event_name == 'push'
+        uses: actions/download-artifact@v4
+        with:
+          name: catalogue-audit-1000
+          path: audit-output
+          run-id: 52756553905
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          repository: ${{ github.repository }}
+
       - name: Cross-check fixed random sample of 1000 records
         run: python3 scripts/audit_catalogue.py --input scripts/wikidata_raw_snapshot.jsonl --sample-size 1000 --seed 20261230 --output audit-output
 
@@ -57,7 +67,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: catalogue-audit-1000-attempt-${{ github.run_attempt }}
+          name: catalogue-audit-1000-attempt-${{ github.run_attempt }}-${{ github.run_id }}
           path: audit-output/
           if-no-files-found: warn
           retention-days: 90
