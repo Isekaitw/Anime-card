@@ -1,0 +1,50 @@
+name: 1000-record catalogue cross-check
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "scripts/audit_catalogue.py"
+      - ".github/workflows/audit-catalogue.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Restore completed Wikidata snapshot
+        uses: actions/download-artifact@v4
+        with:
+          name: wikidata-raw-snapshot
+          path: audit-input
+          repository: Isekaitw/Anime-card
+          run-id: 52730002262
+          github-token: \${{ github.token }}
+
+      - name: Run offline audit self-tests
+        run: python3 scripts/audit_catalogue.py --self-test
+
+      - name: Cross-check fixed random sample of 1000 records
+        run: |
+          python3 scripts/audit_catalogue.py \
+            --input audit-input/wikidata_raw_snapshot.jsonl \
+            --sample-size 1000 \
+            --seed 20261230 \
+            --output audit-output
+
+      - name: Preserve audit report and resumable progress
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: catalogue-audit-1000
+          path: audit-output/
+          if-no-files-found: warn
+          retention-days: 90
