@@ -20,14 +20,21 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Restore completed Wikidata snapshot
-        uses: actions/download-artifact@v4
+      - name: Checkout saved snapshot checkpoints
+        uses: actions/checkout@v4
         with:
-          name: wikidata-raw-snapshot
-          path: audit-input
-          repository: Isekaitw/Anime-card
-          run-id: 52730002262
-          github-token: \${{ github.token }}
+          ref: wikidata-snapshot-checkpoint
+          path: snapshot-checkpoint
+
+      - name: Rebuild raw snapshot from completed checkpoints
+        run: |
+          python3 scripts/add_one_character.py \
+            --download-raw \
+            --checkpoint-dir snapshot-checkpoint \
+            --checkpoint-id "anime-catalogue-full"
+
+      - name: Restore labels from Wikidata without re-querying SPARQL
+        run: python3 scripts/add_one_character.py --hydrate-raw
 
       - name: Run offline audit self-tests
         run: python3 scripts/audit_catalogue.py --self-test
