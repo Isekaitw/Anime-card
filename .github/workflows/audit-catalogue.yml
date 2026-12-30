@@ -7,6 +7,11 @@ on:
       - "scripts/audit_catalogue.py"
       - ".github/workflows/audit-catalogue.yml"
   workflow_dispatch:
+    inputs:
+      resume_run_id:
+        description: "Previous workflow run ID containing the saved audit artifact"
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -35,6 +40,16 @@ jobs:
       - name: Run offline audit self-tests
         run: python3 scripts/audit_catalogue.py --self-test
 
+      - name: Restore previous audit progress
+        if: inputs.resume_run_id != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: catalogue-audit-1000
+          path: audit-output
+          run-id: ${{ inputs.resume_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          repository: ${{ github.repository }}
+
       - name: Cross-check fixed random sample of 1000 records
         run: python3 scripts/audit_catalogue.py --input scripts/wikidata_raw_snapshot.jsonl --sample-size 1000 --seed 20261230 --output audit-output
 
@@ -42,7 +57,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: catalogue-audit-1000
+          name: catalogue-audit-1000-attempt-${{ github.run_attempt }}
           path: audit-output/
           if-no-files-found: warn
           retention-days: 90
