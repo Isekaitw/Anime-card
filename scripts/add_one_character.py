@@ -825,6 +825,38 @@ def run_self_test():
         assert loaded_manifest["cursor"].endswith("Q123")
         mocked_commit.assert_called_once()
 
+    # Simulate a network interruption after one durable batch, then resume
+    # from its saved cursor without requesting the first ten pages again.
+    with tempfile.TemporaryDirectory() as temp_dir:
+        root = Path(temp_dir)
+        checkpoint_root = root / "checkpoint"
+        raw_path = root / "resumed_snapshot.jsonl"
+        fake_pages = []
+        for number in range(1, 11):
+            qid = f"Q{number:03d}"
+            fake_pages.append([{
+                "character": {"value": "http://www.wikidata.org/entity/" + qid},
+                "works": {"value": "http://www.wikidata.org/entity/Q900"},
+            }])
+        with mock.patch(__name__ + ".PAGE_SIZE", 1), \\
+             mock.patch(__name__ + ".RAW_FILE", raw_path), \\
+             mock.patch(__name__ + ".commit_checkpoint") as mocked_commit, \\
+             mock.patch.object(time, "sleep"):
+            with mock.patch(__name__ + ".fetch_page", side_effect=fake_pages + [RuntimeError("simulated interruption")]):
+                try:
+                    run_download_raw(checkpoint_root, "resume-self-test")
+                    raise AssertionError("Simulated interruption did not occur.")
+                except RuntimeError as error:
+                    assert "simulated interruption" in str(error)
+            with mock.patch(__name__ + ".fetch_page", return_value=[]) as resumed_fetch:
+                run_download_raw(checkpoint_root, "resume-self-test")
+                assert resumed_fetch.call_count == 1
+                assert resumed_fetch.call_args.args[0].endswith("Q010")
+            saved_lines = [json.loads(line) for line in raw_path.read_text(encoding="utf-8").splitlines()]
+            assert saved_lines[-1] == {"type": "complete", "pages": 10, "rows": 10}
+            assert sum(item.get("type") == "record" for item in saved_lines) == 10
+            assert mocked_commit.call_count >= 2
+
     # Exercise the complete request loop: HTTP 200 maxlag, then a valid reply.
     class FakeResponse:
         def __init__(self, payload):
