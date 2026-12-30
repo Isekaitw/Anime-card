@@ -825,8 +825,8 @@ def run_self_test():
         assert loaded_manifest["cursor"].endswith("Q123")
         mocked_commit.assert_called_once()
 
-    # Simulate a network interruption after one durable batch, then resume
-    # from its saved cursor without requesting the first ten pages again.
+    # Simulate an interruption after ten individually committed pages, then
+    # resume from the last saved cursor without requesting earlier pages again.
     with tempfile.TemporaryDirectory() as temp_dir:
         root = Path(temp_dir)
         checkpoint_root = root / "checkpoint"
@@ -855,7 +855,9 @@ def run_self_test():
             saved_lines = [json.loads(line) for line in raw_path.read_text(encoding="utf-8").splitlines()]
             assert saved_lines[-1] == {"type": "complete", "pages": 10, "rows": 10}
             assert sum(item.get("type") == "record" for item in saved_lines) == 10
-            assert mocked_commit.call_count >= 2
+            assert mocked_commit.call_count == 11  # ten pages plus completion manifest
+            saved_batches = sorted((checkpoint_root / "snapshot-checkpoints" / "resume-self-test").glob("batch-*.jsonl"))
+            assert len(saved_batches) == 10
 
     # Exercise the complete request loop: HTTP 200 maxlag, then a valid reply.
     class FakeResponse:
