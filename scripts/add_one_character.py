@@ -75,7 +75,12 @@ def retry_delay(error, attempt):
         try:
             lag = float(error.get("lag", 0))
             if lag > 0:
-                return min(180, max(5, int(lag) + 5))
+                # Wikidata can keep reporting the same lag while its query
+                # service is overloaded. Increase the wait on each retry
+                # instead of retrying at the same short interval.
+                lag_delay = max(5, int(lag) + 5)
+                backoff_delay = min(180, 15 * (2 ** attempt))
+                return min(180, max(lag_delay, backoff_delay))
         except (TypeError, ValueError, OverflowError):
             pass
     if retry_after:
@@ -395,21 +400,12 @@ def run_download_raw():
             rows = fetch_page(cursor, "")
             if not rows:
                 break
-            qids = []
+            # Keep raw discovery independent from the Entity API. This
+            # makes the complete SPARQL snapshot durable before label
+            # hydration begins, so a transient API outage cannot discard
+            # thousands of already captured rows.
             for row in rows:
-                character_uri = row.get("character", {}).get("value", "")
-                if character_uri:
-                    qids.append(character_uri.rsplit("/", 1)[-1])
-                qids.extend(uri.rsplit("/", 1)[-1] for uri in work_uris(row))
-            entities = fetch_entities(qids)
-            for row in rows:
-                needed = []
-                character_uri = row.get("character", {}).get("value", "")
-                if character_uri:
-                    needed.append(character_uri.rsplit("/", 1)[-1])
-                needed.extend(uri.rsplit("/", 1)[-1] for uri in work_uris(row))
-                subset = {qid: entities[qid] for qid in set(needed) if qid in entities}
-                raw.write(json.dumps({"type": "record", "row": row, "entities": subset},
+                raw.write(json.dumps({"type": "record", "row": row, "entities": {}},
                                      ensure_ascii=False) + "\n")
             raw.flush()
             pages += 1
