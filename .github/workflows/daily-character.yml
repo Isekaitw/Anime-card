@@ -149,7 +149,7 @@ jobs:
 
       - name: Capture complete raw Wikidata snapshot
         if: github.event_name == 'push' && contains(github.event.head_commit.message, '[run-snapshot]') || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && (inputs.mode == 'snapshot' || inputs.mode == 'full'))
-        run: python3 scripts/add_one_character.py --download-raw --checkpoint-dir snapshot-checkpoint --checkpoint-id "$GITHUB_RUN_ID"
+        run: python3 scripts/add_one_character.py --download-raw --checkpoint-dir snapshot-checkpoint --checkpoint-id "anime-catalogue-full"
 
       - name: Restore entity labels from saved snapshot
         if: success() && (github.event_name == 'push' && contains(github.event.head_commit.message, '[run-snapshot]') || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && (inputs.mode == 'snapshot' || inputs.mode == 'full')))
