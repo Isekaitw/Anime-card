@@ -14,6 +14,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from unittest import mock
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -661,6 +662,33 @@ def run_self_test():
     assert not is_retryable_api_error({
         "error": {"code": "unknown-action", "info": "not transient"}
     })
+
+    # Exercise the complete request loop: HTTP 200 maxlag, then a valid reply.
+    class FakeResponse:
+        def __init__(self, payload):
+            self.payload = json.dumps(payload).encode("utf-8")
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def read(self):
+            return self.payload
+
+    with mock.patch.object(
+        urllib.request,
+        "urlopen",
+        side_effect=[
+            FakeResponse({"error": {"code": "maxlag", "lag": 9.0}}),
+            FakeResponse({"query": {"ok": True}}),
+        ],
+    ) as mocked_urlopen, mock.patch.object(time, "sleep") as mocked_sleep:
+        response = request_json("https://example.invalid/api", description="self-test")
+        assert response == {"query": {"ok": True}}
+        assert mocked_urlopen.call_count == 2
+        mocked_sleep.assert_called_once_with(14)
 
     print(
         "Self-test passed: multilingual labels, fallback across works, "
