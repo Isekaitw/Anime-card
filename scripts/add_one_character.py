@@ -423,7 +423,7 @@ def save_checkpoint_batch(checkpoint_dir, run_dir, batch_number, rows,
                 output.write(json.dumps(
                     {"type": "record", "row": row, "entities": {}},
                     ensure_ascii=False,
-                ) + "\\n")
+                ) + "\n")
             output.flush()
         temp_batch.replace(batch_path)
 
@@ -440,7 +440,7 @@ def save_checkpoint_batch(checkpoint_dir, run_dir, batch_number, rows,
     manifest_path = checkpoint_manifest_path(run_dir)
     temp_manifest = manifest_path.with_suffix(".json.tmp")
     temp_manifest.write_text(
-        json.dumps(manifest, ensure_ascii=False, indent=2) + "\\n",
+        json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
     )
     temp_manifest.replace(manifest_path)
@@ -554,7 +554,7 @@ def run_download_raw(checkpoint_dir=None, checkpoint_id=None):
         raw.write(json.dumps({
             "type": "metadata", "format": 2, "checkpoint_id": str(checkpoint_id),
             "captured_at": datetime.now(timezone.utc).isoformat(),
-        }, ensure_ascii=False) + "\\n")
+        }, ensure_ascii=False) + "\n")
         for number in range(1, batch_number + 1):
             batch_path = run_dir / f"batch-{number:04d}.jsonl"
             with batch_path.open(encoding="utf-8") as source:
@@ -563,7 +563,7 @@ def run_download_raw(checkpoint_dir=None, checkpoint_id=None):
         raw.write(json.dumps(
             {"type": "complete", "pages": pages, "rows": total_rows},
             ensure_ascii=False,
-        ) + "\\n")
+        ) + "\n")
         raw.flush()
     temp_raw.replace(RAW_FILE)
     print(
@@ -690,7 +690,7 @@ def run_import_n_raw(limit):
         raise RuntimeError("No complete unseen records found; database unchanged.")
     combined = sorted(existing + selected, key=lambda x: (x.get("name", "").casefold(), str(x.get("sourceId") or x.get("id"))))
     stamp = datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
-    output = "// Wikidata character catalogue.\\nexport const CHARACTERS = " + json.dumps(combined, ensure_ascii=False, indent=2) + ";\\n" + f'export const LAST_SYNC = "{stamp}";\\n' + "export const RARITY_ORDER = {UR:5,SSR:4,SR:3,R:2,N:1};\\nexport const RARITY_RATES = [];\\n"
+    output = "// Wikidata character catalogue.\nexport const CHARACTERS = " + json.dumps(combined, ensure_ascii=False, indent=2) + ";\n" + f'export const LAST_SYNC = "{stamp}";\n' + "export const RARITY_ORDER = {UR:5,SSR:4,SR:3,R:2,N:1};\nexport const RARITY_RATES = [];\n"
     temp = DATA_FILE.with_suffix(".js.tmp")
     temp.write_text(output, encoding="utf-8")
     temp.replace(DATA_FILE)
